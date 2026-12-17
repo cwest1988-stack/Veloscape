@@ -42,7 +42,9 @@ func build(assets_dir: String, resolution: int) -> void:
 		jobs.append([name + "_far", mini(resolution, 512), false])     # HD-2D far tiles (textures_px only)
 	for name in EXTRAS:
 		jobs.append([name + "_albedo", mini(resolution, 1024), false])
-		jobs.append([name + "_normal", mini(resolution, 1024), true])
+		# Only these prop materials bind detail_normal_tex (meshlib.gd).
+		if name in ["wall_stone", "bricks", "crag"]:
+			jobs.append([name + "_normal", mini(resolution, 1024), true])
 	_loaded.clear()
 	var u0 := Time.get_ticks_usec()
 	if px_set() != "":

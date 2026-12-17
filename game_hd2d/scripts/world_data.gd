@@ -274,7 +274,8 @@ static func read_png(path: String) -> Image:
 		return null
 	return img
 
-func load_world(world_dir: String) -> bool:
+## Shared by the route browser and the ride. Maps need the course and elevation only.
+func load_route(world_dir: String) -> bool:
 	dir = world_dir
 	var txt := FileAccess.get_file_as_string(dir.path_join("world.json"))
 	var m = JSON.parse_string(txt)
@@ -289,6 +290,8 @@ func load_world(world_dir: String) -> bool:
 	var r: Dictionary = m["route"]
 	route = read_zf32(dir.path_join(r["file"]))
 	route_n = int(r["count"])
+	if route_n < 3 or route.size() < route_n * ROUTE_STRIDE:
+		return false
 	spacing = float(r["spacing"])
 	length = float(r["length"])
 	closed = bool(r.get("closed", false))
@@ -299,6 +302,12 @@ func load_world(world_dir: String) -> bool:
 	roundabouts = m.get("roundabouts", [])
 	# a UK top-100 climb (builder --climb): {id, name, region, start_s, end_s, lead_in_m, length_m, ...}
 	climb_info = m.get("climb", {}) if typeof(m.get("climb")) == TYPE_DICTIONARY else {}
+	return true
+
+func load_world(world_dir: String) -> bool:
+	if not load_route(world_dir):
+		return false
+	var m := manifest
 	_turn_shapes = []
 	_road_grid = {}
 	var t: Dictionary = m["terrain"]

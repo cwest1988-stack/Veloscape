@@ -1,6 +1,6 @@
 class_name Menu
 extends Control
-## Start screen and menu pages over a live, slowly orbiting view of the selected route.
+## City hub and menu pages. Route previews use the saved course and elevation samples.
 ##  - Title screen: logo, main menu (Ride / Routes / Workouts / Devices / Settings / Quit), device
 ##    status and a card for the selected route (satellite map + elevation profile).
 ##  - Ride: route summary, free ride or workout, start point, world style, START RIDE.
@@ -22,7 +22,14 @@ const ChallengeLib := preload("res://scripts/challenges.gd")
 const Osk := preload("res://scripts/osk.gd")
 const MenuArt := preload("res://scripts/menu_art.gd")
 const Badges := preload("res://scripts/badges.gd")
+const GtUI := preload("res://scripts/gt_ui.gd")
+const GoRidePage := preload("res://scripts/go_ride_page.gd")
+const GoClimbPage := preload("res://scripts/go_climb_page.gd")
 var osk: PanelContainer      # the on-screen keyboard (text boxes work without a real one)
+var _gt_headers: Array = []
+var _city_page: Control
+var _go_ride_page: Control
+var _go_climb_page: Control
 
 const TAGLINE := "Ride your own roads, rebuilt in HD-2D"
 const DESCRIPTIONS := {
@@ -39,8 +46,9 @@ var worlds: Array = []
 var workouts: Array = []
 var selected_world := -1
 var selected_workout := -1          # -1 = free ride
-var world_data: WorldData           # the world shown behind the menu (set by main)
+var world_data: WorldData           # route samples for maps, profiles and segment editing
 
+var _menu_backdrop: Control
 var _pages := {}
 var _page := ""
 var _shade_full: ColorRect
@@ -113,7 +121,6 @@ var scan_list: ItemList
 var scan_devices: Array = []
 
 # GPX import.
-var climbs_page: Control
 var _after_build_world := ""   # a climb being built from the Climbs page: its world folder name (then: Ride page)
 var _lead_box: VBoxContainer   # Ride page: the lead-in choice (climb routes only)
 var _lead_spin: SpinBox
@@ -138,8 +145,9 @@ var build_cancel_btn: Button
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	theme = _make_theme()
-	# Readability over the 3D view: a subtle vertical vignette on the title screen (keeps the
-	# 3D HD-2D world visible around the middle bento grid), and a full shade on sub-pages.
+	# Keep a static backdrop behind the translucent settings and Garage panels.
+	_menu_backdrop = GtUI.Backdrop.new("hub_map.jpg", 0.4, 0.2)
+	add_child(_menu_backdrop)
 	_shade_left = TextureRect.new()
 	var grad := Gradient.new()
 	grad.set_color(0, Color(0.02, 0.03, 0.05, 0.62))
@@ -159,12 +167,15 @@ func _ready() -> void:
 	_shade_left.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shade_left)
 	_shade_full = ColorRect.new()
-	_shade_full.color = Color(0.02, 0.03, 0.05, 0.56)
+	_shade_full.color = Color(0.05, 0.08, 0.13, 0.64)
 	_shade_full.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shade_full.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_shade_full)
 
 	_build_title()
+	_build_city()
+	_build_city_destinations()
+	_build_progression_store()
 	_build_ride()
 	_build_garage()
 	_build_routes()
@@ -182,12 +193,12 @@ func _ready() -> void:
 	for le in _text_boxes:
 		osk.watch(le)
 	_pad_spins(self)
-	visibility_changed.connect(func(): if visible: _show_page("title"))
+	visibility_changed.connect(func(): if visible: _show_page("city"))
 	Devices.scan_result.connect(_on_scan)
 	Devices.log_message.connect(func(m): status_l.text = m)
 	_load_workouts()
 	refresh_worlds()
-	_show_page("title")
+	_show_page("city")
 
 # --------------------------------------------------------------------------- theme & helpers
 func _make_theme() -> Theme:
@@ -229,53 +240,28 @@ func _page_root(name: String) -> Control:
 	_pages[name] = c
 	return c
 
-## Page header, in the ride screen's look: a dark glass bar, a slanted BACK button, the page title in Barlow and the TV
-## stripe (accent / white / blue) under it.
+## Shared Grand Tour page header + footer bar for all sub-pages.
 func _header(page: Control, title: String) -> void:
-	var bar_bg := Panel.new()
-	bar_bg.anchor_left = 0.0
-	bar_bg.anchor_right = 1.0
-	bar_bg.anchor_top = 0.0
-	bar_bg.anchor_bottom = 0.0
-	bar_bg.offset_left = 0.0
-	bar_bg.offset_top = 0.0
-	bar_bg.offset_right = 0.0
-	bar_bg.offset_bottom = 112.0
-	bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bsb := UIWidgets.slant_box(Color(0.03, 0.036, 0.055, 0.84), 0, 0, 0, 0, 0.0)
-	bsb.line = Color(0, 0, 0, 0)
-	bsb.bottom = Color(1, 1, 1, 0.10)
-	bsb.bottom_w = 1.0
-	bar_bg.add_theme_stylebox_override("panel", bsb)
-	page.add_child(bar_bg)
+	var hb := GtUI.HeaderBar.new(title, true, false)
+	hb.action_requested.connect(func(act: String):
+		if act == "back":
+			_back())
+	page.add_child(hb)
+	_gt_headers.append(hb)
 
-	var back := Button.new()
-	back.text = "<  BACK"
-	back.custom_minimum_size = Vector2(132, 46)
-	back.add_theme_font_override("font", HudKit.num())
-	back.add_theme_font_size_override("font_size", 22)
-	var bb := UIWidgets.button_boxes(18, 4, 16, 4)
-	var b_norm: HudKit.SlantBox = bb["normal"]
-	b_norm.edge = Color(1, 1, 1, 1)
-	b_norm.edge_w = 4.0
-	b_norm.accent_mask = 2
-	var b_hov: HudKit.SlantBox = bb["pressed"]
-	back.add_theme_stylebox_override("normal", b_norm)
-	back.add_theme_stylebox_override("hover", b_hov)
-	back.add_theme_stylebox_override("focus", bb["focus"])
-	back.add_theme_stylebox_override("pressed", b_hov)
-	for cname in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		back.add_theme_color_override(cname, Color.WHITE)
-	back.pressed.connect(_back)
-	UIWidgets.place(back, 0.0, 0.0, 80, 33, 132, 46)
-	page.add_child(back)
-	var t := UIWidgets.label(title, 50, Color.WHITE)
-	t.add_theme_font_override("font", HudKit.num())
-	UIWidgets.place(t, 0.0, 0.0, 244, 20, 900, 64)
-	page.add_child(t)
-	var stripe := UIWidgets.Stripe.new()
-	UIWidgets.place(stripe, 0.0, 0.0, 248, 86, 168, 5)
-	page.add_child(stripe)
+	var fb := GtUI.FooterBar.new(title, "USE MOUSE, KEYBOARD OR CONTROLLER TO NAVIGATE", false)
+	fb.hint_pressed.connect(func(id: String):
+		if id == "back":
+			_back())
+	page.add_child(fb)
+	fb.set_hints([
+		["ESC", "BACK TO HOME", "back"],
+	])
+
+func _refresh_gt_headers() -> void:
+	for h in _gt_headers:
+		if h.is_visible_in_tree():
+			h.refresh_status()
 
 ## A warm cream card placed on the page with anchors; returns its content box.
 func _card(page: Control, ax: float, ay: float, x: float, y: float, w: float, h: float) -> VBoxContainer:
@@ -345,6 +331,8 @@ func _big_button(text: String, primary := false) -> Button:
 var _text_boxes: Array = []   # every LineEdit of the menu (the on-screen keyboard watches them)
 
 func _show_page(name: String) -> void:
+	if name == "climbs":
+		name = "top_climbs"
 	if not _pages.has(name):
 		return
 	if osk != null and osk.visible:
@@ -352,15 +340,29 @@ func _show_page(name: String) -> void:
 	_page = name
 	for k in _pages:
 		(_pages[k] as Control).visible = k == name
+	var full_art_pages := ["city", "routes", "top_climbs", "velodrome", "coffee", "progression_store"]
+	_menu_backdrop.visible = not (name in full_art_pages) and not overlay
 	_shade_left.visible = name == "title"
-	_shade_full.visible = name != "title"
+	_shade_full.visible = name != "title" and not (name in full_art_pages)
 	var pg: Control = _pages[name]
-	pg.modulate.a = 0.0
-	pg.position.x = 24.0
+	pg.modulate.a = 0.35
+	pg.position.x = 10.0
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	tw.tween_property(pg, "modulate:a", 1.0, 0.28)
-	tw.tween_property(pg, "position:x", 0.0, 0.28)
-	if name == "title":
+	tw.tween_property(pg, "modulate:a", 1.0, 0.14)
+	tw.tween_property(pg, "position:x", 0.0, 0.14)
+	if name == "city":
+		if is_instance_valid(_city_page):
+			_city_page.call("refresh_meta")
+	elif name == "routes":
+		if is_instance_valid(_go_ride_page):
+			_go_ride_page.call("refresh_meta")
+	elif name == "top_climbs":
+		if is_instance_valid(_go_climb_page):
+			_go_climb_page.call("refresh", worlds)
+	elif name == "velodrome" or name == "coffee":
+		if city_destinations.has(name):
+			city_destinations[name].refresh(name, worlds, workouts)
+	elif name == "title":
 		_refresh_title_meta()
 	elif name == "ride":
 		_update_ride_page()
@@ -370,10 +372,15 @@ func _show_page(name: String) -> void:
 		_refresh_shop()
 	elif name == "segments":
 		_load_segments()
+	_refresh_gt_headers()
 	var f: Control = _focus_first.get(name)
+	if name == "routes":
+		f = _go_ride_page.focus_first
+	elif name == "top_climbs":
+		f = _go_climb_page.focus_first
 	if f is SpinBox:
 		f = (f as SpinBox).get_line_edit()
-	if f != null and is_inside_tree():
+	if is_instance_valid(f) and is_inside_tree():
 		f.call_deferred("grab_focus")
 
 ## Game controller (9 Dec 2026): number boxes step with left / right on the d-pad or stick (up / down move on).
@@ -400,7 +407,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not visible or build_overlay.visible:
 		return
 	if event.is_action_pressed("ui_cancel"):
-		if _page != "title":
+		if _page != "city":
 			_back()
 		get_viewport().set_input_as_handled()
 
@@ -420,9 +427,92 @@ func _back() -> void:
 		visible = false
 		overlay_closed.emit()
 	else:
-		_show_page("title")
+		_show_page("city")
 
 # --------------------------------------------------------------------------- title screen
+const ProgressionStore := preload("res://scripts/progression_store.gd")
+var progression_store: ProgressionStore
+var progression_store_title: Label
+var progression_garage: Control
+
+func _build_progression_store() -> void:
+	var page := _page_root("progression_store")
+	page.add_child(GtUI.Backdrop.new("hub_map.jpg", 0.78, 0.45, Color(0.55, 0.62, 0.72)))
+	_header(page, "BIKE & GEAR SHOPS")
+	var scroll := ScrollContainer.new()
+	UIWidgets.place(scroll, 0.0, 0.0, 80, 128, 1760, 884)
+	page.add_child(scroll)
+	progression_store = ProgressionStore.new()
+	progression_store.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	progression_store.wallet_changed.connect(_refresh_gt_headers)
+	progression_store.open_garage_requested.connect(func():
+		progression_garage.call("_apply")
+		_show_page("garage"))
+	scroll.add_child(progression_store)
+
+func _open_progression_store(store: String) -> void:
+	progression_store.store = store
+	progression_store.refresh()
+	_show_page("progression_store")
+
+const CityDestination := preload("res://scripts/city_destination.gd")
+var city_destinations := {}
+var city_wallet: Label
+
+func _build_city_destinations() -> void:
+	for key in ["velodrome", "coffee"]:
+		var page := _page_root(key)
+		var bg_file := "velodrome_bg.jpg" if key == "velodrome" else "coffee_bg.jpg"
+		page.add_child(GtUI.Backdrop.new(bg_file, 0.72, 0.30, Color(0.84, 0.88, 0.94)))
+		_header(page, {"velodrome": "VELODROME", "coffee": "COFFEE SHOP"}[key])
+		var scroll := ScrollContainer.new()
+		UIWidgets.place(scroll, 0.0, 0.0, 90, 132, 1740, 880)
+		page.add_child(scroll)
+		var panel := CityDestination.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(panel)
+		panel.built_in_requested.connect(func(): _show_page("top_climbs"))
+		panel.workouts_requested.connect(func(): _show_page("workouts"))
+		panel.challenges_requested.connect(func(): _open_progression_store("challenges"))
+		panel.climb_requested.connect(func(path: String, start_m: float, end_m: float):
+			start_ride.emit(path, {"isolated_climb_end": end_m}, maxf(0.0, start_m - 1.0) / 1000.0))
+		city_destinations[key] = panel
+
+func _open_city_destination(destination: String) -> void:
+	match destination:
+		"garage":
+			if progression_garage != null:
+				progression_garage.call("_apply")
+			_show_page("garage")
+		"ride":
+			_show_page("routes")
+		"top_climbs":
+			_show_page("top_climbs")
+		"velodrome", "coffee":
+			_show_page(destination)
+		_:
+			_open_progression_store(destination)
+
+func _on_city_tool(action: String) -> void:
+	match action:
+		"shops":
+			_open_progression_store("collection")
+		"devices":
+			_show_page("devices")
+		"settings":
+			_show_page("settings")
+		"quit":
+			_on_menu("QUIT")
+
+func _build_city() -> void:
+	var page := _page_root("city")
+	var city = preload("res://progression_city.tscn").instantiate()
+	_city_page = city
+	page.add_child(city)
+	city.destination.connect(_open_city_destination)
+	city.tool_action.connect(_on_city_tool)
+	_focus_first["city"] = city.focus_first
+
 func _build_title() -> void:
 	var pg := _page_root("title")
 
@@ -931,7 +1021,6 @@ func _on_menu(item: String) -> void:
 		"ROUTES":
 			_show_page("routes")
 		"CLIMBS":
-			climbs_page.refresh()
 			_show_page("climbs")
 		"QUESTS":
 			_show_page("quests")
@@ -947,19 +1036,18 @@ func _on_menu(item: String) -> void:
 			Devices.stop_bridge()
 			get_tree().quit()
 
-## Called by main once the selected world has loaded behind the menu.
+## Update the maps without building ride scenery.
 func show_world(w: WorldData) -> void:
 	world_data = w
 	for p in [_card_profile, _ride_profile, _routes_profile]:
-		(p as UIWidgets.Profile).world = w
-		(p as Control).queue_redraw()
-	var pose := w.pose_at(0.0)
+		if p != null:
+			(p as UIWidgets.Profile).world = w
+			(p as Control).queue_redraw()
 	for m in [_card_map, _ride_map, _routes_map]:
-		var mm: UIWidgets.MiniMap = m
-		mm.set_world(w)
-		mm.pos = pose["pos"]
-		mm.heading = pose["flat_forward"]
-		mm.queue_redraw()
+		if m != null:
+			(m as UIWidgets.MiniMap).show_start(w)
+	if is_instance_valid(_go_ride_page):
+		_go_ride_page.call("set_minimap_world", w)
 
 func _route_stats(w: Dictionary) -> String:
 	var r: Dictionary = w["route"]
@@ -975,8 +1063,15 @@ func _build_garage() -> void:
 	var pg := _page_root("garage")
 	_header(pg, "GARAGE")
 	var g: Control = GarageLib.new()
+	progression_garage = g
 	pg.add_child(g)
 	g.changed.connect(func(): settings_changed.emit())
+	var shops_btn := Button.new()
+	shops_btn.text = "BIKE & GEAR SHOPS  ▸"
+	GtUI.style_pill_button(shops_btn, true, 18)
+	shops_btn.pressed.connect(func(): _open_progression_store("collection"))
+	UIWidgets.place(shops_btn, 0.5, 0.0, -130, 96, 260, 40)
+	pg.add_child(shops_btn)
 	_focus_first["garage"] = g.focus_first
 
 # --------------------------------------------------------------------------- ride page
@@ -1120,16 +1215,17 @@ func _on_start() -> void:
 		km = maxf(0.0, float(cl.get("start_s", 0.0)) / 1000.0 - _lead_spin.value - 0.03)   # (30 m before the gate at least)
 	start_ride.emit(worlds[selected_world]["dir"], wk, km)
 
-# --------------------------------------------------------------------------- routes page
-## CLIMBS: the UK top-100 climbs by region (climbs_page.gd).
+# --------------------------------------------------------------------------- routes & climbs pages
+## GO CLIMB: unified Grand Tour alpine switchback page (UK Top 100 climbs + detected route climbs).
 func _build_climbs() -> void:
-	var pg := _page_root("climbs")
-	_header(pg, "UK TOP 100 CLIMBS")
-	climbs_page = ClimbsPage.new()
-	pg.add_child(climbs_page)
-	climbs_page.build_requested.connect(_build_climb)
-	climbs_page.ride_requested.connect(_ride_world)
-	_focus_first["climbs"] = climbs_page.focus_first
+	var pg := _page_root("top_climbs")
+	_go_climb_page = GoClimbPage.new()
+	pg.add_child(_go_climb_page)
+	_go_climb_page.back_requested.connect(_back)
+	_go_climb_page.build_requested.connect(_build_climb)
+	_go_climb_page.ride_world_requested.connect(_ride_world)
+	_go_climb_page.route_climb_requested.connect(func(path: String, start_m: float, end_m: float):
+		start_ride.emit(path, {"isolated_climb_end": end_m}, maxf(0.0, start_m - 1.0) / 1000.0))
 
 
 # --------------------------------------------------------------------------- quests & shop pages
@@ -1464,67 +1560,32 @@ static func _is_climb(w: Dictionary) -> bool:
 	return (w.get("climb") is Dictionary and not (w["climb"] as Dictionary).is_empty()) 		or str(w.get("dir", "")).get_file().begins_with("climb-")
 
 func _select_world(i: int) -> void:
-	var row := _route_rows.find(i)
-	if row >= 0:
-		world_list.select(row)
-	else:
-		world_list.deselect_all()
+	if world_list != null:
+		var row := _route_rows.find(i)
+		if row >= 0:
+			world_list.select(row)
+		else:
+			world_list.deselect_all()
 	_on_world_selected(i)
 
 func _build_routes() -> void:
 	var pg := _page_root("routes")
-	_header(pg, "RIDE")
-	var left := _card(pg, 0.0, 0.0, 80, 160, 700, 760)
-	left.add_child(_small("YOUR ROUTES"))
-	world_list = ItemList.new()
-	world_list.max_text_lines = 2
-	world_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	world_list.item_selected.connect(func(row: int): _on_world_selected(_route_rows[row]))
-	world_list.item_activated.connect(func(_i): _show_page("ride"))
-	left.add_child(world_list)
-	_focus_first["routes"] = world_list
-	var rb := HBoxContainer.new()
-	rb.add_theme_constant_override("separation", 10)
-	left.add_child(rb)
-	var imp := Button.new()
-	imp.text = "Import GPX..."
-	imp.pressed.connect(_on_import)
-	rb.add_child(imp)
-	var offline := Button.new()
-	offline.text = "Import offline..."
-	offline.tooltip_text = "Fully procedural terrain - no downloads"
-	offline.pressed.connect(func(): _on_import(true))
-	rb.add_child(offline)
-	var refresh := Button.new()
-	refresh.text = "Refresh"
-	refresh.pressed.connect(refresh_worlds)
-	rb.add_child(refresh)
-	var segs_btn := Button.new()
-	segs_btn.text = "Segments..."
-	segs_btn.pressed.connect(func(): _show_page("segments"))
-	rb.add_child(segs_btn)
-
-	var right := _card(pg, 1.0, 0.0, -1130, 160, 1050, 760)
-	right.add_child(_small("DETAILS"))
-	info_l = UIWidgets.ink_label("", 19, UIWidgets.INK)
-	info_l.autowrap_mode = TextServer.AUTOWRAP_WORD
-	right.add_child(info_l)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 16)
-	right.add_child(hb)
-	_routes_map = UIWidgets.MiniMap.new()
-	_routes_map.custom_minimum_size = Vector2(380, 380)
-	_routes_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	hb.add_child(_routes_map)
-	var ride_btn := _big_button("RIDE THIS ROUTE", true)
-	ride_btn.size_flags_vertical = Control.SIZE_SHRINK_END
-	ride_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ride_btn.pressed.connect(func(): _show_page("ride"))
-	hb.add_child(ride_btn)
-	_routes_profile = UIWidgets.Profile.new()
-	_routes_profile.custom_minimum_size = Vector2(0, 220)
-	_routes_profile.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right.add_child(_routes_profile)
+	_go_ride_page = GoRidePage.new()
+	pg.add_child(_go_ride_page)
+	_go_ride_page.back_requested.connect(_back)
+	_go_ride_page.world_selected.connect(func(wi: int): _select_world(wi))
+	_go_ride_page.start_ride_requested.connect(func(wi: int):
+		_select_world(wi)
+		selected_workout = -1
+		start_spin.value = 0.0
+		_on_start())
+	_go_ride_page.setup_ride_requested.connect(func(wi: int):
+		_select_world(wi)
+		_show_page("ride"))
+	_go_ride_page.import_requested.connect(func(off: bool): _on_import(off))
+	_go_ride_page.refresh_requested.connect(refresh_worlds)
+	_go_ride_page.segments_requested.connect(func(): _show_page("segments"))
+	_go_ride_page.workouts_requested.connect(func(): _show_page("workouts"))
 
 # --------------------------------------------------------------------------- crash recovery
 var _recover_root: ColorRect       # dims the menu and takes its clicks until the rider has chosen
@@ -1609,8 +1670,10 @@ func recovery_message(text: String) -> void:
 		_recover_btns.add_child(ok)
 
 func refresh_worlds() -> void:
+	world_data = null
 	worlds = WorldData.list_worlds(Settings.worlds_dir())
-	world_list.clear()
+	if world_list != null:
+		world_list.clear()
 	_route_rows = []
 	for i in worlds.size():
 		var w: Dictionary = worlds[i]
@@ -1618,19 +1681,25 @@ func refresh_worlds() -> void:
 			continue
 		var r: Dictionary = w["route"]
 		_route_rows.append(i)
-		world_list.add_item("%s    |    %.1f km   +%d m" % [w["name"], r["length"] / 1000.0, int(r.get("ascent", 0))])
+		if world_list != null:
+			world_list.add_item("%s    |    %.1f km   +%d m" % [w["name"], r["length"] / 1000.0, int(r.get("ascent", 0))])
 	if worlds.is_empty():
 		selected_world = -1
-		info_l.text = "No routes yet. Import a GPX file (Strava, Komoot, RideWithGPS, Garmin...)."
+		if info_l != null:
+			info_l.text = "No routes yet. Import a GPX file (Strava, Komoot, RideWithGPS, Garmin...)."
 		_card_name.text = "No route yet"
 		_card_stats.text = "Choose RIDE to import a GPX file"
 		start_btn.disabled = true
+		if is_instance_valid(_go_ride_page):
+			_go_ride_page.call("set_routes", worlds, _route_rows, -1)
 		return
 	# Keep the last route ridden / chosen selected (a climb too: it just isn't in the Routes list).
 	var pick: int = _route_rows[0] if not _route_rows.is_empty() else 0
 	for i in worlds.size():
 		if str(worlds[i]["dir"]).get_file() == Settings.last_world:
 			pick = i
+	if is_instance_valid(_go_ride_page):
+		_go_ride_page.call("set_routes", worlds, _route_rows, pick)
 	_select_world(pick)
 	start_btn.disabled = false
 
@@ -1639,16 +1708,18 @@ func _on_world_selected(i: int) -> void:
 	var w: Dictionary = worlds[i]
 	var r: Dictionary = w["route"]
 	var src: Dictionary = w.get("sources", {})
-	info_l.text = "%s\n%s\n%d-%d m altitude, steepest %.0f%%\nTerrain: %s.  Map data: %s." % [
-		w["name"], _route_stats(w), int(r.get("min_ele", 0)), int(r.get("max_ele", 0)), r.get("max_grade", 0) * 100.0,
-		src.get("elevation", "?"), "OpenStreetMap" if src.get("osm", false) else "procedural"]
+	if info_l != null:
+		info_l.text = "%s\n%s\n%d-%d m altitude, steepest %.0f%%\nTerrain: %s.  Map data: %s." % [
+			w["name"], _route_stats(w), int(r.get("min_ele", 0)), int(r.get("max_ele", 0)), r.get("max_grade", 0) * 100.0,
+			src.get("elevation", "?"), "OpenStreetMap" if src.get("osm", false) else "procedural"]
 	_card_name.text = str(w["name"])
 	_card_stats.text = _route_stats(w)
 	start_spin.max_value = maxf(0.0, r["length"] / 1000.0 - 0.2)
 	if Settings.last_world != str(w["dir"]).get_file():
 		Settings.last_world = str(w["dir"]).get_file()
 		Settings.save_settings()
-	preview_world.emit(w["dir"])
+	if world_data == null or world_data.dir != str(w["dir"]):
+		preview_world.emit(w["dir"])
 
 # --------------------------------------------------------------------------- segments page
 ## Elevation profile you can drag across to pick or fine-tune a segment; saved segments are drawn
@@ -3220,7 +3291,12 @@ func _process(dt: float) -> void:
 			var fw := int(ac["fw"])
 			var fh := int(ac["fh"])
 			(ac["atlas"] as AtlasTexture).region = Rect2((idx % cols) * fw, (idx / cols) * fh, fw, fh)
-	# Device status: title chip, ride page line and the devices page.
+	if _page in ["title", "ride", "devices"]:
+		_update_device_labels()
+	if build_overlay.visible:
+		_update_build_progress()
+
+func _update_device_labels() -> void:
 	var lines := _device_lines()
 	(device_box.get_child(0) as Label).text = "\n".join(lines)
 	if Devices.has_live_power():
@@ -3238,55 +3314,54 @@ func _process(dt: float) -> void:
 		_status_l.text = " No trainer: manual power"
 		_status_dot.add_theme_color_override("font_color", UIWidgets.MUTED)
 		_ride_device.text = "No trainer: you set your own power (Trainer button in the ride). Pair one on the Devices page."
-	# Builder progress.
-	if build_overlay.visible:
-		_build_mutex.lock()
-		var lines_new := _build_lines.duplicate()
-		_build_lines.clear()
-		var done := _build_done
-		_build_mutex.unlock()
-		if not lines_new.is_empty():
-			_build_last = Time.get_ticks_msec()
-		for ln in lines_new:
-			if str(ln).begins_with("PROGRESS "):
-				var parts: PackedStringArray = str(ln).split(" ", false, 2)
-				build_bar.value = float(parts[1])
-				if parts.size() > 2:
-					_build_stage = parts[2]
-			elif str(ln).strip_edges() != "":
-				var t2: String = build_log.text + "\n" + str(ln)
-				var arr := t2.split("\n")
-				build_log.text = "\n".join(arr.slice(maxi(0, arr.size() - 6)))
-		if not done:
-			# always show it is alive: time so far, and how long since the builder last said anything
-			var el := (Time.get_ticks_msec() - _build_t0) / 1000
-			var quiet := (Time.get_ticks_msec() - _build_last) / 1000
-			build_l.text = "%s   (%d:%02d)" % [_build_stage, el / 60, el % 60]
-			if quiet >= 20:
-				build_l.text += "  - still working, %d s since the last step" % quiet
-		if done:
-			_thread.wait_to_finish()
-			_thread = null
-			build_cancel_btn.visible = false
-			if _build_cancel:
-				build_overlay.visible = false
-				return
-			if _build_ok and _after_build_world != "":
-				build_overlay.visible = false
-				var wdir := Settings.worlds_dir().path_join(_after_build_world)
-				_after_build_world = ""
-				refresh_worlds()
-				climbs_page.refresh()
-				_ride_world(wdir)
-			elif _build_ok:
-				build_overlay.visible = false
-				refresh_worlds()
-				# Select the route just built (newest first) and offer to mark its segments.
-				if not worlds.is_empty():
-					_select_world(_route_rows[0] if not _route_rows.is_empty() else 0)
-					_show_page("segments")
-			else:
-				_after_build_world = ""
-				build_l.text = "Build failed - see messages below (click to close)"
-				if not build_overlay.gui_input.is_connected(_close_build_box):
-					build_overlay.gui_input.connect(_close_build_box)
+
+func _update_build_progress() -> void:
+	_build_mutex.lock()
+	var lines_new := _build_lines.duplicate()
+	_build_lines.clear()
+	var done := _build_done
+	_build_mutex.unlock()
+	if not lines_new.is_empty():
+		_build_last = Time.get_ticks_msec()
+	for ln in lines_new:
+		if str(ln).begins_with("PROGRESS "):
+			var parts: PackedStringArray = str(ln).split(" ", false, 2)
+			build_bar.value = float(parts[1])
+			if parts.size() > 2:
+				_build_stage = parts[2]
+		elif str(ln).strip_edges() != "":
+			var t2: String = build_log.text + "\n" + str(ln)
+			var arr := t2.split("\n")
+			build_log.text = "\n".join(arr.slice(maxi(0, arr.size() - 6)))
+	if not done:
+		# always show it is alive: time so far, and how long since the builder last said anything
+		var el := (Time.get_ticks_msec() - _build_t0) / 1000
+		var quiet := (Time.get_ticks_msec() - _build_last) / 1000
+		build_l.text = "%s   (%d:%02d)" % [_build_stage, el / 60, el % 60]
+		if quiet >= 20:
+			build_l.text += "  - still working, %d s since the last step" % quiet
+	if done:
+		_thread.wait_to_finish()
+		_thread = null
+		build_cancel_btn.visible = false
+		if _build_cancel:
+			build_overlay.visible = false
+			return
+		if _build_ok and _after_build_world != "":
+			build_overlay.visible = false
+			var wdir := Settings.worlds_dir().path_join(_after_build_world)
+			_after_build_world = ""
+			refresh_worlds()
+			_ride_world(wdir)
+		elif _build_ok:
+			build_overlay.visible = false
+			refresh_worlds()
+			# Select the route just built (newest first) and offer to mark its segments.
+			if not worlds.is_empty():
+				_select_world(_route_rows[0] if not _route_rows.is_empty() else 0)
+				_show_page("segments")
+		else:
+			_after_build_world = ""
+			build_l.text = "Build failed - see messages below (click to close)"
+			if not build_overlay.gui_input.is_connected(_close_build_box):
+				build_overlay.gui_input.connect(_close_build_box)

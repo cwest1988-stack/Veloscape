@@ -34,6 +34,12 @@ var complex_buildings := {}
 # (_read_tile), then its MultiMeshes are made a few per frame within the budget (_jobs), nearest tile
 # first. A tile is "ready" (tile_ready) once its last piece is made.
 const MAX_READS := 4      # tile files being read at once
+# Speculative tiles use the normal worker and build queue, but stay hidden
+# until the real camera reaches the existing visibility boundary.
+const MAX_PREFETCH := 3
+var _ahead := {}
+var _plan: Array[Vector2i] = []
+var _planned_at := -INF
 var _reads := {}          # Vector2i -> {task, out, node}
 var _slow_log := OS.get_cmdline_user_args().has("--scatter-slow")   # testing: print pieces over 2.5 ms
 var _jobs: Array = []     # [ij, node, k, tname, buf, n], or [ij, node, -1, "", null, 0] = the tile is done
@@ -59,9 +65,55 @@ func clear() -> void:
 		WorkerThreadPool.wait_for_task_completion(_reads[ij]["task"])
 	_reads.clear()
 	_jobs.clear()
+	_ahead.clear()
+	_plan.clear()
+	_planned_at = -INF
 	for ij in tiles:
 		tiles[ij]["node"].queue_free()
 	tiles.clear()
+
+# Called only when current terrain and scenery have no outstanding work.
+# Sample the route rather than projecting the heading through corners.
+func prefetch_route(cam: Vector3, s: float, speed: float, finish: float) -> void:
+	if speed <= 0.0 or world.length <= 0.0:
+		return
+	var far: float = preset["scatter"]
+	var ts := world.tile_size
+	if absf(s - _planned_at) >= 12.0:
+		_planned_at = s
+		_plan.clear()
+		var horizon := clampf(speed * 6.0, 48.0, 150.0)
+		var radius := ceili(far / ts)
+		var samples := ceili(horizon / 32.0)
+		for step in range(1, samples + 1):
+			var next := s + horizon * step / samples
+			if finish >= 0.0:
+				next = minf(next, finish)
+			elif world.closed:
+				next = fposmod(next, world.length)
+			var pos: Vector3 = world.pose_at(next)["pos"]
+			var center := Vector2i(floori(pos.x / ts), floori(pos.z / ts))
+			for j in range(center.y - radius, center.y + radius + 1):
+				for i in range(center.x - radius, center.x + radius + 1):
+					var ij := Vector2i(i, j)
+					if (tiles.has(ij) and not _ahead.has(ij)) or ij in _plan:
+						continue
+					var origin := Vector2(i * ts, j * ts)
+					if _rect_dist(pos, origin, ts) < far and _rect_dist(cam, origin, ts) < far + 400.0 \
+							and world.tile_exists(ij) and world.owns_tile(ij):
+						_plan.append(ij)
+		# Release predictions made obsolete by turns, jumps or route changes.
+		for ij in _ahead.keys():
+			if ij not in _plan:
+				tiles[ij]["node"].queue_free()
+				tiles.erase(ij)
+				_ahead.erase(ij)
+	if _ahead.size() >= MAX_PREFETCH:
+		return
+	for ij in _plan:
+		if not tiles.has(ij) and _rect_dist(cam, Vector2(ij.x * ts, ij.y * ts), ts) < far + 400.0:
+			_load_tile(ij, true)
+			break
 
 func update(cam: Vector3, budget_ms: float) -> int:
 	var t0 := Time.get_ticks_usec()
@@ -80,12 +132,20 @@ func update(cam: Vector3, budget_ms: float) -> int:
 			if d < far:
 				pending.append([d, ij])
 	for ij in tiles.keys():
-		if _rect_dist(cam, Vector2(ij.x * ts, ij.y * ts), ts) > far + 400.0:
+		var distance := _rect_dist(cam, Vector2(ij.x * ts, ij.y * ts), ts)
+		if distance < far and _ahead.has(ij):
+			_ahead.erase(ij)
+			tiles[ij]["node"].visible = true
+			tiles[ij]["node"].process_mode = Node.PROCESS_MODE_INHERIT
+		if distance > far + 400.0:
+			_ahead.erase(ij)
 			tiles[ij]["node"].queue_free()
 			tiles.erase(ij)          # (its read, if still going, is discarded when it finishes)
 	pending.sort_custom(func(a, b): return a[0] < b[0])
 	var loaded := 0
 	for item in pending:
+		if _reads.has(item[1]):
+			continue  # Drain an obsolete read before reusing this tile key after a jump.
 		if _reads.size() >= MAX_READS:
 			break
 		_load_tile(item[1])
@@ -94,7 +154,10 @@ func update(cam: Vector3, budget_ms: float) -> int:
 	# Make the waiting pieces, nearest tile first, until the budget is spent (always at least one).
 	var made := 0
 	while not _jobs.is_empty():
-		if made > 0 and (Time.get_ticks_usec() - t0) / 1000.0 > budget_ms:
+		# Spread speculative node creation across frames. Active scenery
+		# keeps its normal budget and sorts before more distant tiles.
+		var limit := minf(budget_ms, 0.65) if _ahead.has(_jobs[0][0]) else budget_ms
+		if made > 0 and (Time.get_ticks_usec() - t0) / 1000.0 > limit:
 			break
 		var tj := Time.get_ticks_usec()
 		var jb: Array = _jobs.pop_front()
@@ -115,8 +178,20 @@ func update(cam: Vector3, budget_ms: float) -> int:
 			var origin := Vector2(ij.x * ts + (k % 2) * half, ij.y * ts + (k / 2) * half)
 			var d := _rect_dist(cam, origin, half)
 			var show := d < far
-			for g in cell["groups"]:
-				var is_near: bool = d < float(g["dist"])
+			# All groups keep their current LOD inside [lo, hi). New scenery
+			# (including worker-built hedges) appends groups and invalidates the interval.
+			var groups: Array = cell["groups"]
+			if cell["show"] == show and groups.size() == cell["checked"] and d >= cell["lo"] and d < cell["hi"]:
+				continue
+			var lo := 0.0
+			var hi := INF
+			for g in groups:
+				var threshold := float(g["dist"])
+				var is_near := d < threshold
+				if is_near:
+					hi = minf(hi, threshold)
+				else:
+					lo = maxf(lo, threshold)
 				var key := int(show) * 2 + int(is_near)
 				if g["state"] != key:
 					g["state"] = key
@@ -124,6 +199,9 @@ func update(cam: Vector3, budget_ms: float) -> int:
 						mmi.visible = show and is_near
 					for mmi in g["far"]:
 						mmi.visible = show and not is_near
+			cell["checked"] = groups.size()
+			cell["lo"] = lo
+			cell["hi"] = hi
 			if cell["show"] != show:
 				cell["show"] = show
 				for mmi in cell["props"]:
@@ -231,13 +309,17 @@ static func _rect_dist(cam: Vector3, origin: Vector2, size: float) -> float:
 	var dz := maxf(maxf(origin.y - cam.z, 0.0), cam.z - (origin.y + size))
 	return sqrt(dx * dx + dz * dz)
 
-func _load_tile(ij: Vector2i) -> void:
+func _load_tile(ij: Vector2i, ahead := false) -> void:
 	var node := Node3D.new()
+	if ahead:
+		_ahead[ij] = true
+		node.visible = false
+		node.process_mode = Node.PROCESS_MODE_DISABLED
 	node.position = Vector3(ij.x * world.tile_size, 0, ij.y * world.tile_size)
 	add_child(node)
 	var cells: Array = []
 	for k in 4:
-		cells.append({"show": null, "groups": [], "props": []})
+		cells.append({"show": null, "groups": [], "props": [], "checked": -1, "lo": 0.0, "hi": INF})
 	tiles[ij] = {"node": node, "cells": cells, "ready": false}
 	var out := {}
 	_reads[ij] = {"task": WorkerThreadPool.add_task(_read_tile.bind(world.tile_path(ij, ".inst"), out)), "out": out, "node": node}

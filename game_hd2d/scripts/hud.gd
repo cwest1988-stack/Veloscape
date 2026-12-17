@@ -1,157 +1,235 @@
 class_name Hud
 extends Control
-## In-ride heads-up display: cel-shaded panels over the 3D view, laid out in a 1600x900 reference
-## frame with a 24 px safe-area margin (hud_kit.gd explains the scaling), for 16:9 up to 20:9.
-##
-##   top left     climb / segment card (only on a climb), workout card (only during a workout)
-##   top centre   speed, distance, climbed, ride time
-##   beside bike  rider box: power bar, power, W/kg + zone, heart rate, cadence
-##   top right    minimap, gradient
-##   bottom       trainer + sensors | elevation profile | camera, trainer, pause buttons
-##
-## It reads everything from one RideState (ride_state.gd) that main.gd fills in; nothing here is
-## worked out from the devices or the route directly. Panels live in hud_panels.gd.
-## Optional extra: four rolling 3-minute charts (Settings.hud_charts, off by default).
+## In-ride HUD: a standalone Hammerhead Karoo 3–inspired pixel-art cycle computer
+## with customizable screens, swappable telemetry fields, live GPS map, auto-CLIMBER
+## drawer, and on-device field customiser. Keeps full ride controls via compact modals.
 
 signal camera_pressed
 signal pause_pressed
 signal devices_pressed      # the paused ride's DEVICES button (main opens the menu's Devices page)
 signal end_pressed          # the pause screen's END RIDE
-signal nudged(kind: String, value: float)   # the trainer popover's extra controls: "trim" (%), "intensity" (%), "virtual" (W)
-signal view_action(what: String)            # the settings box: "night" (on / off), "season" (the next one)
+signal nudged(kind: String, value: float)   # trainer popover extras: "trim", "intensity", "virtual"
+signal view_action(what: String)            # settings box: "night", "season"
 signal trainer_changed(mode: String, difficulty: float, erg_watts: float)
 
+const PixelComputer := preload("res://scripts/pixel_computer.gd")
+const ComputerEditor := preload("res://scripts/computer_editor.gd")
+const PixelFont := preload("res://scripts/pixel_font.gd")
+const PixelShell := preload("res://scripts/pixel_shell.gd")
+
 const K := HudKit.K
-const M := 24.0              # safe-area margin
+const M := 24.0
 const GAP := 12.0
-const BOTTOM_H := 92.0         # the bottom row (TV style, 8 Dec 2026; was 156)
-const HIST := 600            # seconds of chart history
+const HIST := 600
+
+## Compatibility proxy so main.gd's P key (`hud.profile.window_m`) controls the computer's profile zoom.
+class ProfileProxy extends RefCounted:
+	var computer: Control
+	var window_m := 0.0:
+		set(v):
+			window_m = v
+			if computer != null:
+				computer.profile_window_m = v
+				computer.queue_redraw()
 
 var state: RideState
-var strip := HudPanels.Strip.new()
-var climb := HudPanels.ClimbCard.new()
-var workout_card := HudPanels.WorkoutCard.new()
-var rider_box := HudPanels.RiderBox.new()
-var map_panel := HudPanels.MapPanel.new()
-var grad := HudPanels.GradientPanel.new()
-var street_tag := HudPanels.StreetTag.new()     # street name under the minimap
-var trainer := HudPanels.TrainerPanel.new()
-var profile := HudPanels.ProfilePanel.new()
-var buttons := HudPanels.ButtonsPanel.new()
+var computer: Control
+var editor: Control
+var profile := ProfileProxy.new()
 var pause_menu := PauseMenu.new()
-var night_now := false       # main.gd keeps it: the settings box's Night riding tick
-var toast_note := HudPanels.Note.new()
 var trainer_pop := TrainerPop.new()
 var settings_box := SettingsBox.new()
+var street_tag := HudPanels.StreetTag.new()    # used only as a street-name lookup helper (stays hidden)
+var night_now := false
 var fps_l: Label
-var power_chart: UIWidgets.TimeChart
-var hr_chart: UIWidgets.TimeChart
-var cad_chart: UIWidgets.TimeChart
-var speed_chart: UIWidgets.TimeChart
 
 var _toast_t := 0.0
+var _toast_max := 4.0
 var _text_t := 0.0
-var _tick := -1
-var _rider_pos := Vector2(-1, -1)
-var _climb_shown := false
-var _climb_h := HudPanels.ClimbCard.H     # the race card's height (reference px): grows with its rows
-var _climb_tween: Tween
-# One sample per second for the charts.
+var _journey_prof: WorldData = null
+var _world: WorldData = null
+var _trainer_choice := {"mode": "SIM", "difficulty": 0.5, "erg_watts": 190.0, "workout": false}
+
+# Running 1 Hz telemetry accumulators
 var _acc := {"p": 0.0, "hr": 0.0, "cad": 0.0, "v": 0.0, "t": 0.0}
 var _h_power := PackedFloat32Array()
-var _h_hr := PackedFloat32Array()
-var _h_cad := PackedFloat32Array()
-var _h_speed := PackedFloat32Array()
 var _sum_p := 0.0
 var _n_p := 0
+var _max_p := 0.0
 var _sum_hr := 0.0
 var _n_hr := 0
 var _max_hr := 0.0
-var _np4 := 0.0              # running sum of (30 s rolling power)^4, for normalised power
+var _sum_cad := 0.0
+var _n_cad := 0
+var _np4 := 0.0
 var _n_np := 0
+var _kj := 0.0
+var _coins := 0
+var _coin_mult := 1.0
 
 
-## The pause screen (owner, 21 Nov 2026: "i want the full UI to be useable without a keyboard. so no more
-## pressing esc. have an end button"): what Space, Esc, D and S did, as buttons.
+## Pause screen pop-up Pixel Mobile Phone (triggered from computer's pause button / Space / Esc).
+## Sleek portrait 112x200 (4x = 448x800) smartphone displaying ALL live ride stats + app buttons!
 class PauseMenu extends HudKit.Box:
 	signal chosen(what: String)
-	const W := 320.0
-	const TOP := 78.0
-	const BTN_H := 52.0
-	const ITEMS := [["resume", "RESUME"], ["end", "END RIDE"], ["devices", "DEVICES"], ["settings", "SETTINGS"]]
+	const SHELL_W := 112
+	const SHELL_H := 200
+	const SCR_X0 := 7
+	const SCR_Y0 := 7
+	const SCR_X1 := 105
+	const SCR_Y1 := 193
+	const SCALE_PX := 4
+	const W := 448.0 / HudKit.K
+	const ITEMS := [
+		["resume", "RESUME RIDE"],
+		["fields", "DATA FIELDS"],
+		["trainer", "TRAINER"],
+		["devices", "DEVICES"],
+		["settings", "SETTINGS"],
+		["end", "END RIDE"],
+	]
+	var computer: Control = null
 	var btns := {}
 
 	func _init() -> void:
 		super()
-		bg.skew = 0.0            # popovers stay square (a tall slanted card leans too far)
+		bg.visible = false
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		for it in ITEMS:
 			var what := str(it[0])
-			var b := HudKit.TextButton.new()
+			var b := Button.new()
 			b.text = str(it[1])
-			b.px = 17.0
-			b.selected = what == "resume"
+			PixelShell.style_px_button(b, what == "resume", true, what == "end")
 			b.pressed.connect(func(): chosen.emit(what))
 			add_child(b)
 			btns[what] = b
 
 	func height() -> float:
-		return (TOP + ITEMS.size() * (BTN_H + 10.0) + 10.0) * HudKit.K
+		return float(SHELL_H * SCALE_PX)
+
+	func _lcd_rect() -> Rect2:
+		return Rect2(SCR_X0 * SCALE_PX, SCR_Y0 * SCALE_PX, (SCR_X1 - SCR_X0) * SCALE_PX, (SCR_Y1 - SCR_Y0) * SCALE_PX)
+
+	func _is_day() -> bool:
+		return computer == null or bool(computer.is_day_theme())
 
 	func restyle() -> void:
-		bg.fill = HudKit.modal_fill()
-		super()
-		var k := HudKit.K
-		var y := TOP * k
-		for it in ITEMS:
-			var b: HudKit.TextButton = btns[str(it[0])]
-			b.position = Vector2(20.0 * k, y)
-			b.size = Vector2(size.x - 40.0 * k, BTN_H * k)
-			b._changed()
-			y += (BTN_H + 10.0) * k
+		bg.visible = false
+		var day := _is_day()
+		var sr := _lcd_rect()
+		var pad := 10.0
+		var gap := 8.0
+		var full_w := sr.size.x - pad * 2.0
+		var half_w := floorf((full_w - gap) * 0.5)
+		var y0 := sr.position.y + 68.0 + 468.0
+
+		# Full-width RESUME RIDE hero button
+		var r_btn: Button = btns["resume"]
+		r_btn.position = Vector2(sr.position.x + pad, y0)
+		r_btn.size = Vector2(full_w, 46.0)
+		PixelShell.style_px_button(r_btn, true, day, false)
+
+		# 2x2 middle buttons: DATA FIELDS / TRAINER / DEVICES / SETTINGS
+		var mid := ["fields", "trainer", "devices", "settings"]
+		for i in mid.size():
+			var b: Button = btns[mid[i]]
+			var col := i % 2
+			var row := i / 2
+			b.position = Vector2(sr.position.x + pad + float(col) * (half_w + gap), y0 + 54.0 + float(row) * 48.0)
+			b.size = Vector2(half_w, 40.0)
+			PixelShell.style_px_button(b, false, day, false)
+
+		# Full-width red END RIDE button above home bar
+		var e_btn: Button = btns["end"]
+		e_btn.position = Vector2(sr.position.x + pad, y0 + 150.0)
+		e_btn.size = Vector2(full_w, 40.0)
+		PixelShell.style_px_button(e_btn, false, day, true)
+		queue_redraw()
 
 	func _draw() -> void:
-		var k := HudKit.K
-		HudKit.text_c(self, HudKit.num(), size.x * 0.5, 50.0 * k, "PAUSED", 38, Color.WHITE)
-		# the TV stripe under it (accent / white / blue), as on the menus
-		var w := 120.0 * k
-		var x := size.x * 0.5 - w * 0.5
-		var parts := [[0.58, HudKit.accent()], [0.14, Color(1, 1, 1, 0.95)], [0.28, HudKit.BLUE]]
-		for pt in parts:
-			var pw: float = (w - 6.0 * k) * float(pt[0])
-			draw_colored_polygon(HudKit.para(Rect2(x, 58.0 * k, pw, 4.0 * k)), pt[1])
-			x += pw + 3.0 * k
+		var day := _is_day()
+		var tex := PixelShell.get_phone_texture(SHELL_W, SHELL_H, SCR_X0, SCR_Y0, SCR_X1, SCR_Y1, false)
+		draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+		var sr := _lcd_rect()
+		draw_rect(sr, Color("eef4f8") if day else Color("101720"))
+
+		var dt := Time.get_time_dict_from_system()
+		var clk := "%02d:%02d" % [int(dt["hour"]), int(dt["minute"])]
+		PixelShell.draw_phone_status_bar(self, Rect2(sr.position.x, sr.position.y, sr.size.x, 32.0), 2.0, clk, day)
+
+		# App header bar
+		var hdr := Rect2(sr.position.x, sr.position.y + 32.0, sr.size.x, 30.0)
+		draw_rect(hdr, Color("293c50") if day else Color("182330"))
+		draw_rect(Rect2(hdr.position.x, hdr.end.y - 2.0, hdr.size.x, 2.0), Color("101720"))
+		PixelFont.draw(self, Vector2(hdr.position.x + 10.0, hdr.position.y + 8.0), "RIDE PAUSED", 2.0, Color("ffd66b"))
+		var el_txt := HudKit.time_text(computer.state.elapsed_time) if (computer != null and computer.state != null) else "0:00:00"
+		PixelFont.draw(self, Vector2(hdr.position.x, hdr.position.y + 8.0), el_txt, 2.0, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, hdr.size.x - 10.0)
+
+		# 2x6 ALL RIDE STATS live dashboard inside the portrait smartphone screen!
+		var stat_ids := [
+			"time", "distance",
+			"elevation", "speed_avg",
+			"power_avg", "power_np",
+			"power_max", "kj",
+			"hr_avg", "cadence_avg",
+			"tss", "coins",
+		]
+		var gx := sr.position.x + 8.0
+		var gy := sr.position.y + 68.0
+		var gw := sr.size.x - 16.0
+		var gh := 456.0
+		var cols := 2
+		var rows := 6
+		var cw := gw / float(cols)
+		var ch := gh / float(rows)
+		for i in stat_ids.size():
+			var c := i % cols
+			var r := i / cols
+			var cell := Rect2(gx + floorf(float(c) * cw), gy + floorf(float(r) * ch), ceilf(cw), ceilf(ch))
+			var d: Dictionary = computer.eval_stat(stat_ids[i]) if computer != null else {"label": stat_ids[i].to_upper(), "value": "--", "unit": ""}
+			var zc: Color = d.get("zone_color", Color(0, 0, 0, 0))
+			var use_z := computer != null and bool(computer.config.get("zone_colors", true)) and zc.a > 0.01
+			PixelShell.draw_stat_cell(self, cell, str(d.get("label", "")), str(d.get("value", "--")), str(d.get("unit", "")), day, zc if use_z else Color(0, 0, 0, 0))
+
+		PixelShell.draw_phone_home_bar(self, sr, day)
 
 
-## Popover above the buttons: SIM / ERG / FREE, with the difficulty or the ERG target, and under them
-## whatever Up / Down would change on a keyboard right now, as controls: a little more / less resistance,
-## a workout's intensity, the power of a rider with no power meter.
+## Trainer pop-up Pixel Mobile Phone (SIM / ERG / FREE + intensity / resistance trim / virtual power).
 class TrainerPop extends HudKit.Box:
 	signal changed(mode: String, difficulty: float, erg_watts: float)
 	signal nudged(kind: String, value: float)
 	signal closed
+	const SHELL_W := 104
+	const SHELL_H := 168
+	const SCR_X0 := 7
+	const SCR_Y0 := 7
+	const SCR_X1 := 97
+	const SCR_Y1 := 161
+	const SCALE_PX := 4
 	const MODES := ["SIM", "ERG", "FREE"]
-	const W := 300.0
-	const ROW := 52.0
+	const W := 416.0 / HudKit.K
+	const ROW := 54.0
 	var mode := "SIM"
 	var difficulty := 0.5
 	var erg_watts := 190.0
-	var workout := false         # a workout is setting the target right now
-	var trim := NAN              # resistance trim, % of gradient (NAN = not on offer now)
-	var intensity := NAN         # a workout's intensity, %
-	var virtual := NAN           # the power of a rider with no power meter, W
-	var note := ""               # under the mode line: the bridge lifting small hills onto the trainer's drag
+	var workout := false
+	var trim := NAN
+	var intensity := NAN
+	var virtual := NAN
+	var note := ""
 	var seg := HudKit.Seg.new()
 	var diff := HudKit.Slide.new()
 	var erg := HudKit.Slide.new()
 	var trim_step := HudKit.Stepper.new()
 	var int_step := HudKit.Stepper.new()
 	var virt := HudKit.Slide.new()
-	var close_btn := HudKit.TextButton.new()
+	var close_btn := Button.new()
 
 	func _init() -> void:
 		super()
-		bg.skew = 0.0            # popovers stay square (a tall slanted card leans too far)
+		bg.visible = false
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		for c in [seg, diff, erg, trim_step, int_step, virt, close_btn]:
 			add_child(c)
@@ -170,7 +248,8 @@ class TrainerPop extends HudKit.Box:
 		int_step.step = 5.0
 		virt.hi = 600.0
 		virt.step = 10.0
-		close_btn.text = "Close"
+		close_btn.text = "CLOSE"
+		PixelShell.style_px_button(close_btn, true, false)
 		for c in [trim_step, int_step, virt]:
 			(c as Control).visible = false
 		seg.changed.connect(func(i): mode = MODES[i]; sync(); changed.emit(mode, difficulty, erg_watts))
@@ -180,6 +259,9 @@ class TrainerPop extends HudKit.Box:
 		int_step.changed.connect(func(v): intensity = v; nudged.emit("intensity", v))
 		virt.changed.connect(func(v): virtual = v; queue_redraw(); nudged.emit("virtual", v))
 		close_btn.pressed.connect(func(): closed.emit())
+
+	func _lcd_rect() -> Rect2:
+		return Rect2(SCR_X0 * SCALE_PX, SCR_Y0 * SCALE_PX, (SCR_X1 - SCR_X0) * SCALE_PX, (SCR_Y1 - SCR_Y0) * SCALE_PX)
 
 	func load_from(t: Dictionary) -> void:
 		mode = str(t.get("mode", "SIM"))
@@ -201,10 +283,9 @@ class TrainerPop extends HudKit.Box:
 	static func _same(a: float, b: float) -> bool:
 		return (is_nan(a) and is_nan(b)) or (not is_nan(a) and not is_nan(b) and is_equal_approx(a, b))
 
-	## What is on offer now and its values (NAN = not shown). True when the box's height has changed.
 	func set_extras(t: float, i: float, v: float) -> bool:
 		if virt._drag and not is_nan(v):
-			v = virtual                     # the rider is dragging it: theirs wins
+			v = virtual
 		if _same(t, trim) and _same(i, intensity) and _same(v, virtual):
 			return false
 		var rows := _extra_rows().size()
@@ -228,7 +309,6 @@ class TrainerPop extends HudKit.Box:
 		_lay_rows()
 		return false
 
-	## The line under the mode line ("" = none). True when the box's height has changed.
 	func set_note(text: String) -> bool:
 		if text == note:
 			return false
@@ -240,219 +320,195 @@ class TrainerPop extends HudKit.Box:
 		return grew
 
 	func _note_h() -> float:
-		return 22.0 if note != "" else 0.0
+		return 20.0 if note != "" else 0.0
 
 	func _extra_rows() -> Array:
 		var out: Array = []
 		if not is_nan(intensity):
-			out.append(["Intensity %", int_step])
+			out.append(["INTENSITY %", int_step])
 		if not is_nan(trim):
-			out.append(["Resistance %", trim_step])
+			out.append(["RESIST %", trim_step])
 		if not is_nan(virtual):
-			out.append(["Power", virt])
+			out.append(["POWER", virt])
 		return out
 
 	func height() -> float:
-		return (172.0 + _note_h() + _extra_rows().size() * ROW + (22.0 if workout else 0.0)) * HudKit.K
+		return float(SHELL_H * SCALE_PX)
 
 	func _lay_rows() -> void:
-		var k := HudKit.K
-		var y := (110.0 + ROW + _note_h()) * k
+		var sr := _lcd_rect()
+		var y := sr.position.y + 186.0 + _note_h()
 		for r in _extra_rows():
 			var c: Control = r[1]
-			c.position = Vector2(size.x - 168.0 * k, y)
-			c.size = Vector2(150.0 * k, 44.0 * k)
+			c.position = Vector2(sr.end.x - 166.0, y)
+			c.size = Vector2(154.0, 42.0)
 			c.queue_redraw()
-			y += ROW * k
+			y += ROW
 		trim_step._lay()
 		int_step._lay()
 
 	func restyle() -> void:
-		bg.fill = HudKit.modal_fill()
-		super()
-		var k := HudKit.K
-		close_btn.position = Vector2(size.x - 92.0 * k, 10.0 * k)
-		close_btn.size = Vector2(76.0, 38.0) * k
-		close_btn._changed()
-		seg.position = Vector2(18.0, 54.0) * k
-		seg.size = Vector2(size.x - 36.0 * k, 44.0 * k)
+		bg.visible = false
+		var sr := _lcd_rect()
+		close_btn.position = Vector2(sr.position.x + 12.0, sr.end.y - 60.0)
+		close_btn.size = Vector2(sr.size.x - 24.0, 40.0)
+		PixelShell.style_px_button(close_btn, true, false)
+		seg.position = Vector2(sr.position.x + 12.0, sr.position.y + 74.0)
+		seg.size = Vector2(sr.size.x - 24.0, 44.0)
 		seg._lay()
 		for s in [diff, erg]:
-			(s as Control).position = Vector2(size.x - 168.0 * k, 110.0 * k)
-			(s as Control).size = Vector2(150.0 * k, 44.0 * k)
+			(s as Control).position = Vector2(sr.end.x - 166.0, sr.position.y + 130.0)
+			(s as Control).size = Vector2(154.0, 42.0)
 			(s as Control).queue_redraw()
 		_lay_rows()
+		queue_redraw()
 
 	func _draw() -> void:
-		var k := HudKit.K
-		HudKit.text(self, HudKit.num(), 18.0 * k, 40.0 * k, "TRAINER", 24, Color.WHITE)
-		var y := 137.0 * k
+		var tex := PixelShell.get_phone_texture(SHELL_W, SHELL_H, SCR_X0, SCR_Y0, SCR_X1, SCR_Y1, false)
+		draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+		var sr := _lcd_rect()
+		draw_rect(sr, Color("111924"))
+		var dt := Time.get_time_dict_from_system()
+		PixelShell.draw_phone_status_bar(self, Rect2(sr.position.x, sr.position.y, sr.size.x, 32.0), 2.0, "%02d:%02d" % [int(dt["hour"]), int(dt["minute"])], false)
+		var hdr := Rect2(sr.position.x, sr.position.y + 32.0, sr.size.x, 30.0)
+		draw_rect(hdr, Color("1b2a3b"))
+		PixelFont.draw(self, Vector2(hdr.position.x + 12.0, hdr.position.y + 8.0), "TRAINER CONTROL", 2.0, Color("ffd66b"))
+		PixelFont.draw(self, Vector2(hdr.position.x, hdr.position.y + 8.0), mode, 2.0, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, hdr.size.x - 12.0)
+
+		var x0 := sr.position.x + 12.0
+		var y := sr.position.y + 144.0
 		match mode:
 			"SIM":
-				var w := HudKit.text(self, HudKit.txt(), 18.0 * k, y, "Difficulty ", 14, Color.WHITE)
-				HudKit.text(self, HudKit.bold(), 18.0 * k + w, y, "%d%%" % int(round(difficulty * 100.0)), 14, Color.WHITE)
+				PixelFont.draw(self, Vector2(x0, y), "DIFF %d%%" % int(round(difficulty * 100.0)), 2.0, Color.WHITE)
 			"ERG":
-				var w := HudKit.text(self, HudKit.txt(), 18.0 * k, y, "Target ", 14, Color.WHITE)
-				HudKit.text(self, HudKit.bold(), 18.0 * k + w, y, "%d W" % int(round(erg_watts)), 14, Color.WHITE)
+				PixelFont.draw(self, Vector2(x0, y), "TGT %dW" % int(round(erg_watts)), 2.0, Color.WHITE)
 			_:
-				HudKit.text(self, HudKit.txt(), 18.0 * k, y, "The trainer feels like flat road.", 13, HudKit.LABEL)
+				PixelFont.draw(self, Vector2(x0, y), "FLAT ROAD MODE", 2.0, Color("9db2c8"))
 		if note != "":
-			y += _note_h() * k
-			HudKit.text(self, HudKit.lbl(), 18.0 * k, y - 2.0 * k, note, 11, HudKit.LABEL)
+			y += 24.0
+			PixelFont.draw(self, Vector2(x0, y), PixelFont.fit(note.to_upper(), 1.0, sr.size.x - 24.0), 1.0, Color("ffd66b"))
+		var ry := sr.position.y + 200.0 + _note_h()
 		for r in _extra_rows():
-			y += ROW * k
-			var w2 := HudKit.text(self, HudKit.txt(), 18.0 * k, y, str(r[0]), 14, Color.WHITE)
+			var lbl := str(r[0])
 			if r[1] == virt:
-				HudKit.text(self, HudKit.bold(), 18.0 * k + w2 + 6.0 * k, y, "%d W" % int(round(virtual)), 14, Color.WHITE)
+				lbl = "PWR %dW" % int(round(virtual))
+			PixelFont.draw(self, Vector2(x0, ry), lbl, 2.0, Color.WHITE)
+			ry += ROW
 		if workout:
-			HudKit.text(self, HudKit.lbl(), 18.0 * k, size.y - 14.0 * k, "A WORKOUT IS SETTING THE TARGET", 11, HudKit.LABEL)
+			PixelFont.draw(self, Vector2(x0, sr.end.y - 82.0), "WORKOUT TARGET ACTIVE", 1.0, Color("ffd66b"))
+		PixelShell.draw_phone_home_bar(self, sr, false)
 
 
-## The in-ride settings: rider numbers, units and how the HUD looks. Writes straight to Settings.
+## In-ride Ride Settings pop-up Pixel Mobile Phone (FTP, Weight, Units, FPS, Night, Season).
 class SettingsBox extends HudKit.Box:
 	signal changed
 	signal closed
-	signal action(what: String)  # "night" (on / off), "season" (the next one): main.gd does them
-	const W := 460.0
-	const ROW := 52.0
-	const TOP := 62.0            # y of the first row
-	const ROWS := ["FTP (W)", "Weight (kg)", "Units", "Show minimap", "Show climb card", "Ride charts", "Panel opacity", "Accent colour",
-		"Show frame rate", "Night riding", "Season"]
-	const NOTE := ["Click the map to zoom it, and the profile for the next 5 km.",
-		"Opacity stops at 60% so the text stays easy to read."]
-	var night := false           # set by the HUD before sync()
+	signal action(what: String)
+	const SHELL_W := 112
+	const SHELL_H := 200
+	const SCR_X0 := 7
+	const SCR_Y0 := 7
+	const SCR_X1 := 105
+	const SCR_Y1 := 193
+	const SCALE_PX := 4
+	const W := 448.0 / HudKit.K
+	const ROW := 76.0
+	const ROWS := ["FTP (W)", "WEIGHT (KG)", "UNITS", "FRAME RATE", "NIGHT RIDE", "SEASON"]
+	var night := false
 	var c_fps := HudKit.Check.new()
 	var c_night := HudKit.Check.new()
-	var season_btn := HudKit.TextButton.new()
-	var close_btn := HudKit.TextButton.new()
+	var season_btn := Button.new()
+	var close_btn := Button.new()
 	var ftp := HudKit.Stepper.new()
 	var weight := HudKit.Stepper.new()
 	var units := HudKit.Seg.new()
-	var c_map := HudKit.Check.new()
-	var c_climb := HudKit.Check.new()
-	var c_charts := HudKit.Check.new()
-	var opacity := HudKit.Slide.new()
-	var swatches: Array = []
-	var picker := ColorPickerButton.new()
 
 	func _init() -> void:
 		super()
-		bg.skew = 0.0            # popovers stay square (a tall slanted card leans too far)
+		bg.visible = false
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		mouse_filter = Control.MOUSE_FILTER_STOP
-		close_btn.text = "Close"
+		close_btn.text = "CLOSE"
+		PixelShell.style_px_button(close_btn, true, false)
+		PixelShell.style_px_button(season_btn, false, false)
 		ftp.lo = 50.0
 		ftp.hi = 600.0
 		weight.lo = 30.0
 		weight.hi = 200.0
 		weight.step = 0.5
 		weight.decimals = 1
-		opacity.lo = 0.6
-		opacity.hi = 1.0
-		opacity.step = 0.02
-		for c in [close_btn, ftp, weight, units, c_map, c_climb, c_charts, opacity, picker, c_fps, c_night, season_btn]:
+		for c in [close_btn, ftp, weight, units, c_fps, c_night, season_btn]:
 			add_child(c)
 		c_fps.toggled.connect(func(on): Settings.show_fps = on; changed.emit())
 		c_night.toggled.connect(func(_on): action.emit("night"))
 		season_btn.pressed.connect(func(): action.emit("season"))
-		units.setup(["Metric", "Imperial"], 0)
-		for hex in HudKit.ACCENTS:
-			var sw := HudKit.Swatch.new()
-			sw.color = Color.html(hex)
-			sw.pressed.connect(func(): _set_accent(hex))
-			add_child(sw)
-			swatches.append(sw)
-		picker.edit_alpha = false
-		picker.focus_mode = Control.FOCUS_NONE
-		picker.color_changed.connect(func(c: Color): _set_accent("#" + c.to_html(false).to_upper()))
+		units.setup(["METRIC", "IMPERIAL"], 0)
 		close_btn.pressed.connect(func(): closed.emit())
 		ftp.changed.connect(func(v): Settings.ftp = int(round(v)); changed.emit())
 		weight.changed.connect(func(v): Settings.rider_mass = v; changed.emit())
 		units.changed.connect(func(i): Settings.units = "imperial" if i == 1 else "metric"; changed.emit())
-		c_map.toggled.connect(func(on): Settings.hud_minimap = on; changed.emit())
-		c_climb.toggled.connect(func(on): Settings.hud_climb_card = on; changed.emit())
-		c_charts.toggled.connect(func(on): Settings.hud_charts = on; changed.emit())
-		opacity.changed.connect(func(v): Settings.hud_opacity = v; changed.emit())
+
+	func _lcd_rect() -> Rect2:
+		return Rect2(SCR_X0 * SCALE_PX, SCR_Y0 * SCALE_PX, (SCR_X1 - SCR_X0) * SCALE_PX, (SCR_Y1 - SCR_Y0) * SCALE_PX)
 
 	func height() -> float:
-		return (TOP + ROWS.size() * ROW + 58.0) * HudKit.K
+		return float(SHELL_H * SCALE_PX)
 
-	func _set_accent(hex: String) -> void:
-		Settings.hud_accent = hex
-		sync()
-		changed.emit()
-
-	## Show what Settings holds now (they can also be changed in the main menu).
 	func sync() -> void:
 		ftp.value = float(Settings.ftp)
 		weight.value = float(Settings.rider_mass)
 		units.select(1 if HudKit.imperial() else 0)
-		c_map.checked = Settings.hud_minimap
-		c_climb.checked = Settings.hud_climb_card
-		c_charts.checked = Settings.hud_charts
-		opacity.value = clampf(float(Settings.hud_opacity), 0.6, 1.0)
 		c_fps.checked = Settings.show_fps
 		c_night.checked = night
-		season_btn.text = str(Settings.season_mode).capitalize()
-		season_btn._changed()
-		if Settings.low():           # low power mode: always a summer afternoon (main.gd ignores both)
+		season_btn.text = str(Settings.season_mode).to_upper()
+		if Settings.low():
 			c_night.visible = false
 			season_btn.visible = false
-		var now := HudKit.accent().to_html(false)
-		for sw in swatches:
-			(sw as HudKit.Swatch).selected = (sw as HudKit.Swatch).color.to_html(false) == now
-		picker.color = HudKit.accent()
 		for c in get_children():
 			(c as CanvasItem).queue_redraw()
 		queue_redraw()
 
 	func _row_y(i: int) -> float:
-		return (TOP + i * ROW) * HudKit.K
+		return _lcd_rect().position.y + 72.0 + float(i) * ROW
 
 	func restyle() -> void:
-		bg.fill = HudKit.modal_fill()
-		super()
-		var k := HudKit.K
-		var x1 := size.x - 18.0 * k
-		close_btn.position = Vector2(x1 - 84.0 * k, 12.0 * k)
-		close_btn.size = Vector2(84.0, 44.0) * k
-		close_btn._changed()
-		var wide := [[ftp, 170.0, 0], [weight, 170.0, 1], [units, 210.0, 2], [c_map, 44.0, 3], [c_climb, 44.0, 4],
-			[c_charts, 44.0, 5], [opacity, 190.0, 6], [c_fps, 44.0, 8], [c_night, 44.0, 9], [season_btn, 150.0, 10]]
+		bg.visible = false
+		var sr := _lcd_rect()
+		var x1 := sr.end.x - 14.0
+		close_btn.position = Vector2(sr.position.x + 14.0, sr.end.y - 62.0)
+		close_btn.size = Vector2(sr.size.x - 28.0, 42.0)
+		PixelShell.style_px_button(close_btn, true, false)
+		PixelShell.style_px_button(season_btn, false, false)
+		var wide := [[ftp, 174.0, 0], [weight, 174.0, 1], [units, 196.0, 2], [c_fps, 44.0, 3], [c_night, 44.0, 4], [season_btn, 154.0, 5]]
 		for w in wide:
 			var c: Control = w[0]
-			c.position = Vector2(x1 - float(w[1]) * k, _row_y(int(w[2])) + 4.0 * k)
-			c.size = Vector2(float(w[1]), 44.0) * k
+			c.position = Vector2(x1 - float(w[1]), _row_y(int(w[2])) + 16.0)
+			c.size = Vector2(float(w[1]), 42.0)
 			c.queue_redraw()
 		ftp._lay()
 		weight._lay()
 		units._lay()
-		var x := x1 - 44.0 * k
-		picker.position = Vector2(x, _row_y(7) + 8.0 * k)
-		picker.size = Vector2(44.0, 36.0) * k
-		for i in range(swatches.size() - 1, -1, -1):
-			x -= 42.0 * k
-			var sw: HudKit.Swatch = swatches[i]
-			sw.position = Vector2(x, _row_y(7) + 4.0 * k)
-			sw.size = Vector2(42.0, 44.0) * k
-			sw.queue_redraw()
+		queue_redraw()
 
 	func _draw() -> void:
-		var k := HudKit.K
-		var x0 := 18.0 * k
-		HudKit.text(self, HudKit.num(), x0, 44.0 * k, "SETTINGS", 24, Color.WHITE)
+		var tex := PixelShell.get_phone_texture(SHELL_W, SHELL_H, SCR_X0, SCR_Y0, SCR_X1, SCR_Y1, false)
+		draw_texture_rect(tex, Rect2(Vector2.ZERO, size), false)
+		var sr := _lcd_rect()
+		draw_rect(sr, Color("111924"))
+		var dt := Time.get_time_dict_from_system()
+		PixelShell.draw_phone_status_bar(self, Rect2(sr.position.x, sr.position.y, sr.size.x, 32.0), 2.0, "%02d:%02d" % [int(dt["hour"]), int(dt["minute"])], false)
+		var hdr := Rect2(sr.position.x, sr.position.y + 32.0, sr.size.x, 30.0)
+		draw_rect(hdr, Color("1b2a3b"))
+		PixelFont.draw(self, Vector2(hdr.position.x + 12.0, hdr.position.y + 8.0), "RIDE SETTINGS", 2.0, Color("ffd66b"))
+		var x0 := sr.position.x + 14.0
 		for i in ROWS.size():
 			var y := _row_y(i)
 			if i > 0:
-				draw_rect(Rect2(x0, y, size.x - 36.0 * k, 1.0), Color(1, 1, 1, 0.07))
-			var w := HudKit.text(self, HudKit.txt(), x0, y + 31.0 * k, ROWS[i], 14, Color.WHITE)
-			if i == 6:
-				HudKit.text(self, HudKit.bold(), x0 + w + 8.0 * k, y + 31.0 * k, "%d%%" % int(round(float(Settings.hud_opacity) * 100.0)), 14, Color.WHITE)
-			if i >= 9 and Settings.low():
-				HudKit.text(self, HudKit.txt(), size.x - 18.0 * k - 150.0 * k, y + 31.0 * k, "Off in low power mode", 12, HudKit.LABEL)
-		var ny := _row_y(ROWS.size()) + 22.0 * k
-		for line in NOTE:
-			HudKit.text(self, HudKit.txt(), x0, ny, HudKit.fit(HudKit.txt(), line, 11.5, size.x - 36.0 * k), 11.5, HudKit.LABEL)
-			ny += 17.0 * k
+				draw_rect(Rect2(x0, y, sr.size.x - 28.0, 2.0), Color("243242"))
+			PixelFont.draw(self, Vector2(x0, y + 30.0), ROWS[i], 2.0, Color.WHITE)
+			if i >= 4 and Settings.low():
+				PixelFont.draw(self, Vector2(sr.end.x - 160.0, y + 32.0), "OFF (LOW PWR)", 1.0, Color("8ca3ba"))
+		PixelShell.draw_phone_home_bar(self, sr, false)
 
 
 func _ready() -> void:
@@ -460,172 +516,166 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UIWidgets.make_theme()
 
-	# Optional rolling charts (behind everything else).
-	power_chart = _chart("POWER", "W", true)
-	cad_chart = _chart("CADENCE", "rpm", false)
-	hr_chart = _chart("HEART RATE", "bpm", false)
-	speed_chart = _chart("SPEED", "km/h", false)
-	power_chart.zone_colors = UIWidgets.POWER_ZONE_COLORS
-	cad_chart.color = Color(0.75, 0.55, 1.0)
-	cad_chart.floor_max = 110.0
-	hr_chart.color = Color(1.0, 0.33, 0.36)
-	hr_chart.zone_colors = UIWidgets.HR_ZONE_COLORS
-	hr_chart.bands = true
-	hr_chart.floor_max = 160.0
-	hr_chart.y_min = 60.0
-	speed_chart.color = Color(0.35, 0.85, 0.95)
-	speed_chart.floor_max = 40.0
-
-	for p in [climb, workout_card, strip, map_panel, grad, trainer, profile, buttons, rider_box, pause_menu, toast_note,
-			trainer_pop, settings_box, street_tag]:
-		add_child(p)
+	# Hidden helper for street-name lookups
 	street_tag.visible = false
-	climb.visible = false
-	workout_card.visible = false
-	pause_menu.visible = false
-	toast_note.visible = false
-	trainer_pop.visible = false
-	settings_box.visible = false
-	pause_menu.chosen.connect(_pause_choice)
+	add_child(street_tag)
+
+	# The sole in-ride HUD: Karoo 3–inspired pixel cycle computer
+	computer = PixelComputer.new()
+	add_child(computer)
+	profile.computer = computer
+
+	# Live Screen & Field / Stats / Options Pop-up Bike Computer
+	editor = ComputerEditor.new()
+	editor.computer = computer
+	editor.visible = false
+	add_child(editor)
+
+	# Modal pop-up Bike Computers (hidden during normal riding)
+	pause_menu.computer = computer
+	for p in [pause_menu, trainer_pop, settings_box]:
+		add_child(p)
+		(p as Control).visible = false
 
 	fps_l = UIWidgets.label("", 12, UIWidgets.MUTED)
 	fps_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(fps_l)
 
-	buttons.camera.pressed.connect(func(): camera_pressed.emit())
-	buttons.pause.pressed.connect(func(): pause_pressed.emit())
-	buttons.trainer.pressed.connect(toggle_trainer)
-	trainer.gear.pressed.connect(toggle_settings)
-	map_panel.tap.pressed.connect(cycle_map_zoom)
-	map_panel.tap.wheel.connect(step_map_zoom)
+	# Wire computer actions
+	computer.camera_pressed.connect(func(): camera_pressed.emit())
+	computer.pause_pressed.connect(func(): pause_pressed.emit())
+	computer.trainer_pressed.connect(toggle_trainer)
+	computer.settings_pressed.connect(toggle_settings)
+	computer.map_zoom_cycled.connect(cycle_map_zoom)
+	computer.map_zoom_stepped.connect(step_map_zoom)
+	computer.edit_toggled.connect(func(on: bool):
+		editor.visible = on
+		if on:
+			editor.refresh()
+			_layout())
+	computer.field_slot_clicked.connect(func(_sc: int, slot: int):
+		if editor.visible:
+			editor.select_slot(slot))
+	computer.screen_changed.connect(func(_idx: int):
+		if editor.visible:
+			editor.refresh())
+
+	# Wire editor actions
+	editor.layout_changed.connect(_layout)
+	editor.closed.connect(func(): computer.set_edit_mode(false))
+	editor.ride_settings_requested.connect(toggle_settings)
+	editor.trainer_requested.connect(toggle_trainer)
+
+	# Wire modal popovers
+	pause_menu.chosen.connect(_pause_choice)
 	trainer_pop.changed.connect(func(m, d, e): trainer_changed.emit(m, d, e))
 	trainer_pop.nudged.connect(func(kind, v): nudged.emit(kind, v))
 	trainer_pop.closed.connect(_close_trainer)
-	# (a click on the profile = the P key: the next 5 km, or the whole route again)
-	profile.tap.pressed.connect(func(): profile.window_m = 0.0 if profile.window_m > 0.0 else 5000.0)
 	settings_box.action.connect(func(what): view_action.emit(what))
 	settings_box.closed.connect(func(): settings_box.visible = false)
 	settings_box.changed.connect(_settings_changed)
 
-	rider_box.reset()
-	strip.set_stats(_stats(RideState.new()))
 	resized.connect(_layout)
 	_layout()
 
-func _chart(title: String, unit: String, bars: bool) -> UIWidgets.TimeChart:
-	var c := UIWidgets.TimeChart.new()
-	c.title = title
-	c.unit = unit
-	c.bars = bars
-	c.cel = true
-	c.font_num = HudKit.num()
-	c.font_text = HudKit.bold()
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var bg := HudKit.Bg.new()
-	c.add_child(bg)
-	c.resized.connect(func(): bg.fit(c.size))
-	c.set_meta("bg", bg)
-	add_child(c)
-	return c
 
-# --------------------------------------------------------------------------- layout
-func _row_top() -> float:
-	return size.y - (M + BOTTOM_H + GAP) * K
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_visible_in_tree():
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc := (event as InputEventKey).physical_keycode
+		if kc == KEY_BRACKETLEFT or kc == KEY_Q:
+			computer.next_screen(-1)
+			get_viewport().set_input_as_handled()
+		elif kc == KEY_BRACKETRIGHT or kc == KEY_TAB:
+			computer.next_screen(1)
+			get_viewport().set_input_as_handled()
+		elif kc == KEY_E:
+			computer.set_edit_mode(not computer.edit_mode)
+			get_viewport().set_input_as_handled()
+		elif kc >= KEY_1 and kc <= KEY_8:
+			var idx := kc - KEY_1
+			if idx < computer.screens().size():
+				computer.set_screen_index(idx)
+				get_viewport().set_input_as_handled()
 
-## A slanted panel h px tall whose bottom-left corner sits on the left margin: its x.
-func _left_x(h: float) -> float:
-	return M * K + HudKit.SKEW * h * 0.5
-
-## The right column's panels sit along one slanted line from the map's top-right corner (on the right
-## margin), like a TV graphic: x of a panel w x h whose top is at y.
-func _col_x(y: float, w: float, h: float) -> float:
-	return size.x - M * K - (y - M * K) * HudKit.SKEW - HudKit.SKEW * h * 0.5 - w
 
 func _layout() -> void:
 	var w := size.x
 	var h := size.y
 	var m := M * K
-	var bh := BOTTOM_H * K
-	var rt := h - m - bh
-	# Bottom row: trainer | elevation profile | the three buttons.
-	trainer.place(_left_x(bh), rt, HudPanels.TrainerPanel.W * K, bh)
-	var bw := HudPanels.ButtonsPanel.W * K
-	var bs := HudPanels.ButtonsPanel.B * K
-	var bx := w - m - HudKit.SKEW * bs * 0.5 - bw
-	buttons.place(bx, rt, bw, bh)
-	var px := trainer.position.x + trainer.size.x + GAP * K
-	var pr := bx - GAP * K + HudKit.SKEW * (bh - bs) * 0.5     # parallel slanted gaps
-	profile.place(px, rt, maxf(pr - px, 100.0), bh)
-	# Right column: minimap (when shown), the street name, then the gradient.
-	var rw := HudPanels.MapPanel.W * K
-	var ry := m
-	map_panel.visible = Settings.hud_minimap
-	if map_panel.visible:
-		var mh := HudPanels.MapPanel.H * K
-		map_panel.place(_col_x(ry, rw, mh), ry, rw, mh)
-		ry += mh + GAP * K
-		if street_tag.has_names:
-			var th := HudPanels.StreetTag.H * K
-			street_tag.place(_col_x(ry, rw, th), ry, rw, th)
-			ry += th + GAP * K
-	var gh := HudPanels.GradientPanel.H * K
-	grad.place(_col_x(ry, rw, gh), ry, rw, gh)
-	# Top left: the speed block, then the race card and workout card under it.
-	strip.position = Vector2(round(_left_x(strip.size.y)), m)
-	_layout_left()
-	pause_menu.place(round((w - PauseMenu.W * K) * 0.5), 112.0 * K, PauseMenu.W * K, pause_menu.height())
-	toast_note.position = Vector2(round((w - toast_note.size.x) * 0.5), 184.0 * K)
-	_place_trainer_pop()
-	var sh := settings_box.height()
-	settings_box.place(round((w - SettingsBox.W * K) * 0.5), round((h - sh) * 0.5), SettingsBox.W * K, sh)
-	# Charts: two above the trainer panel, two above the buttons.
-	var cw := 300.0 * K
-	var bottom := _row_top()
-	cad_chart.position = Vector2(m, bottom - 84.0 * K)
-	cad_chart.size = Vector2(cw, 84.0 * K)
-	power_chart.position = Vector2(m, bottom - (84.0 + GAP + 126.0) * K)
-	power_chart.size = Vector2(cw, 126.0 * K)
-	speed_chart.position = Vector2(w - m - cw, bottom - 84.0 * K)
-	speed_chart.size = Vector2(cw, 84.0 * K)
-	hr_chart.position = Vector2(w - m - cw, bottom - (84.0 + GAP + 126.0) * K)
-	hr_chart.size = Vector2(cw, 126.0 * K)
-	for c in [power_chart, hr_chart, cad_chart, speed_chart]:
-		(c as Control).visible = Settings.hud_charts
-		((c as Control).get_meta("bg") as HudKit.Bg).fit((c as Control).size)
-	fps_l.position = Vector2(m, 4.0)
 
-## Left column: the climb card, then the workout card under it (each only when it has something to show).
-func _layout_left() -> void:
-	var y := strip.position.y + HudPanels.Strip.H * K + GAP * K
-	if _climb_shown:
-		climb.place(_left_x(_climb_h * K), y, HudPanels.ClimbCard.W * K, _climb_h * K)
-		y += (_climb_h + GAP) * K
-	workout_card.place(_left_x(HudPanels.WorkoutCard.H * K), y, HudPanels.WorkoutCard.W * K, HudPanels.WorkoutCard.H * K)
+	# Place the pixel cycle computer in the chosen corner
+	var usz: Vector2 = computer.unit_size_px()
+	var pos_mode := str(computer.config.get("position", "bottom_right"))
+	var cpos := Vector2.ZERO
+	match pos_mode:
+		"bottom_left":
+			cpos = Vector2(m, h - m - usz.y)
+		"top_right":
+			cpos = Vector2(w - m - usz.x, m)
+		_:
+			cpos = Vector2(w - m - usz.x, h - m - usz.y)
+	computer.position = cpos.round()
+	computer.size = usz
+	computer.queue_redraw()
+
+	# Place the Options & Data Fields Pop-up Bike Computer neatly alongside the HUD unit
+	var esz: Vector2 = ComputerEditor.popup_size_px()
+	var ew := esz.x
+	var eh := esz.y
+	var ex := (cpos.x + usz.x + 16.0) if pos_mode == "bottom_left" else (cpos.x - ew - 16.0)
+	ex = clampf(ex, m, maxf(m, w - m - ew))
+	var ey := clampf(cpos.y + usz.y - eh, m, maxf(m, h - m - eh))
+	editor.position = Vector2(round(ex), round(ey))
+	editor.size = Vector2(ew, eh)
+
+	# Place pop-up Bike Computers
+	var pw := float(PauseMenu.SHELL_W * PauseMenu.SCALE_PX)
+	var ph := pause_menu.height()
+	pause_menu.place(round((w - pw) * 0.5), round((h - ph) * 0.5), pw, ph)
+	_place_trainer_pop()
+	var sw := float(SettingsBox.SHELL_W * SettingsBox.SCALE_PX)
+	var sh := settings_box.height()
+	settings_box.place(round((w - sw) * 0.5), round((h - sh) * 0.5), sw, sh)
+	fps_l.position = Vector2(m, 6.0)
+
+
+func _place_trainer_pop() -> void:
+	var m := M * K
+	var th := trainer_pop.height()
+	var tw := float(TrainerPop.SHELL_W * TrainerPop.SCALE_PX)
+	var pos_mode := str(computer.config.get("position", "bottom_right"))
+	var tx := (computer.position.x + computer.size.x + 14.0) if pos_mode == "bottom_left" else (computer.position.x - tw - 14.0)
+	tx = clampf(tx, m, maxf(m, size.x - m - tw))
+	var ty := clampf(computer.position.y + computer.size.y - th, m, maxf(m, size.y - m - th))
+	trainer_pop.place(round(tx), round(ty), tw, th)
+
 
 func _settings_changed() -> void:
 	Settings.save_settings()
 	restyle_all()
 
-## Re-apply the look everywhere (opacity, accent, units, which panels show).
+
 func restyle_all() -> void:
-	strip.reset_widths()
 	_text_t = 0.0
-	map_panel.view.zoom_m = float(Settings.hud_map_zoom)
+	if computer != null and computer.map_view != null:
+		computer.map_view.zoom_m = float(Settings.hud_map_zoom)
 	_layout()
-	for p in [climb, workout_card, strip, map_panel, grad, trainer, profile, buttons, rider_box, pause_menu, toast_note,
-			trainer_pop, settings_box, street_tag]:
+	for p in [pause_menu, trainer_pop, settings_box]:
 		(p as HudKit.Box).restyle()
-	if state != null:
-		_refresh_text(state)
+	if computer != null:
+		computer.queue_redraw()
+
 
 # --------------------------------------------------------------------------- minimap zoom
-## Next zoom level, back to the whole route after the closest (a click on the map, or M).
 func cycle_map_zoom() -> void:
 	_set_map_zoom((_map_zoom_index() + 1) % HudPanels.MapView.ZOOMS.size())
 
-## One level in (+1) or out (-1), stopping at either end (mouse wheel over the map).
+
 func step_map_zoom(dir: int) -> void:
 	_set_map_zoom(clampi(_map_zoom_index() + dir, 0, HudPanels.MapView.ZOOMS.size() - 1))
+
 
 func _map_zoom_index() -> int:
 	var best := 0
@@ -634,50 +684,54 @@ func _map_zoom_index() -> int:
 			best = i
 	return best
 
+
 func _set_map_zoom(i: int) -> void:
 	var m := float(HudPanels.MapView.ZOOMS[i])
 	if is_equal_approx(m, float(Settings.hud_map_zoom)):
 		return
 	Settings.hud_map_zoom = m
 	Settings.save_settings()
-	map_panel.view.zoom_m = m
-	map_panel.view.queue_redraw()
+	if computer != null and computer.map_view != null:
+		computer.map_view.zoom_m = m
+		computer.map_view.queue_redraw()
+
 
 # --------------------------------------------------------------------------- popovers
 func toggle_trainer() -> void:
 	trainer_pop.visible = not trainer_pop.visible
 	if trainer_pop.visible:
 		trainer_pop.load_from(_trainer_choice)
-	buttons.trainer.on = trainer_pop.visible
-	buttons.trainer._changed()
+		_place_trainer_pop()
 	_pad_refocus()
+
 
 func _close_trainer() -> void:
 	if trainer_pop.visible:
 		toggle_trainer()
 
-## The trainer popover sits on the buttons panel and grows upwards with its rows.
-func _place_trainer_pop() -> void:
-	var th := trainer_pop.height()
-	trainer_pop.place(size.x - M * K - TrainerPop.W * K, size.y - (M + BOTTOM_H + GAP) * K - th, TrainerPop.W * K, th)
 
-## What the popover's extra rows offer now (main.gd, every ride frame; NAN = not on offer): the
-## resistance trim (% of gradient), a workout's intensity (%), the power of a rider with no power meter (W).
 func set_trainer_extras(trim: float, intensity: float, virtual: float) -> void:
 	var was: bool = trainer_pop.workout
 	trainer_pop.workout = bool(_trainer_choice["workout"])
 	if trainer_pop.set_extras(trim, intensity, virtual) or was != trainer_pop.workout:
 		_place_trainer_pop()
 
-## The trainer popover's line about the bridge lifting small hills onto the trainer's own drag (main.gd, every frame).
+
 func set_trainer_note(text: String) -> void:
 	if trainer_pop.set_note(text):
 		_place_trainer_pop()
+
 
 func _pause_choice(what: String) -> void:
 	match what:
 		"resume":
 			pause_pressed.emit()
+		"fields":
+			pause_pressed.emit()
+			if computer != null:
+				computer.set_edit_mode(true)
+		"trainer":
+			toggle_trainer()
 		"end":
 			end_pressed.emit()
 		"devices":
@@ -685,28 +739,29 @@ func _pause_choice(what: String) -> void:
 		"settings":
 			toggle_settings()
 
+
 func toggle_settings() -> void:
 	settings_box.visible = not settings_box.visible
 	if settings_box.visible:
 		sync_settings()
 	_pad_refocus()
 
-## Show the settings box what is true now (also after main.gd has changed the night or the season).
+
 func sync_settings() -> void:
 	settings_box.night = night_now
 	settings_box.sync()
 
-## Close whatever is open. Returns true if something was.
+
 func close_popovers() -> bool:
-	var was := trainer_pop.visible or settings_box.visible
+	var was: bool = trainer_pop.visible or settings_box.visible or (computer != null and bool(computer.edit_mode))
 	if trainer_pop.visible:
 		toggle_trainer()
 	settings_box.visible = false
+	if computer != null and bool(computer.edit_mode):
+		computer.set_edit_mode(false)
 	_pad_refocus()
 	return was
 
-## What the rider has chosen (main.gd keeps it; a workout can override the mode for a while).
-var _trainer_choice := {"mode": "SIM", "difficulty": 0.5, "erg_watts": 190.0, "workout": false}
 
 func set_trainer_choice(mode: String, difficulty: float, erg_watts: float, workout_now: bool) -> void:
 	var c := _trainer_choice
@@ -716,58 +771,67 @@ func set_trainer_choice(mode: String, difficulty: float, erg_watts: float, worko
 	if differs and trainer_pop.visible:
 		trainer_pop.load_from(_trainer_choice)
 
+
 # --------------------------------------------------------------------------- ride API (main.gd)
 func set_world(w: WorldData) -> void:
-	profile.world = _journey_prof if _journey_prof != null else w
-	profile.restyle()
-	map_panel.view.set_world(w)
-	if _journey_prof != null and w.j_count > 0:
-		map_panel.title = _journey_prof.name     # a journey's section: the journey's name, not its GPX file
-	else:
-		map_panel.title = str(w.manifest.get("gpx", w.name)) if str(w.manifest.get("gpx", "")) != "" else w.name
-	map_panel.queue_redraw()
+	_world = w
 	street_tag.set_world(w)
-	_layout()
+	street_tag.visible = false
+	if computer != null:
+		computer.set_world_data(_journey_prof if _journey_prof != null else w)
+		if computer.map_view != null:
+			computer.map_view.set_world(w)
 
-## A journey (journey.gd): the elevation profile shows the whole journey (its overview), not the section being ridden,
-## so it doesn't start again at each section's cut. null: back to the world's own profile.
-var _journey_prof: WorldData = null
 
 func set_journey(overview: WorldData) -> void:
 	_journey_prof = overview
-	map_panel.view.set_journey(overview)
-	if overview != null:
-		profile.world = overview
-		profile.restyle()
-		map_panel.title = overview.name
-		map_panel.queue_redraw()
+	if computer != null:
+		if overview != null:
+			computer.world = overview
+		if computer.map_view != null:
+			computer.map_view.set_journey(overview)
+		computer.queue_redraw()
 
-## A journey's cut moved the whole scene by `shift`: the minimap's view moves with it (call before set_world).
+
 func journey_shift(shift: Vector3) -> void:
-	map_panel.view.shift_view(Vector2(shift.x, shift.z))
+	if computer != null and computer.map_view != null:
+		computer.map_view.shift_view(Vector2(shift.x, shift.z))
+
+
+func set_coins(coins: int, mult: float) -> void:
+	_coins = coins
+	_coin_mult = mult
+	if computer != null:
+		computer.metrics["coins"] = coins
+		computer.metrics["coin_mult"] = mult
+
 
 func toast(text: String, secs := 4.0) -> void:
-	toast_note.text = text
-	toast_note.fit_text()
-	toast_note.position = Vector2(round((size.x - toast_note.size.x) * 0.5), 184.0 * K)
-	toast_note.modulate.a = 1.0
-	toast_note.visible = true
 	_toast_t = secs
+	_toast_max = maxf(secs, 0.5)
+	if computer != null:
+		computer.toast_text = text
+		computer.toast_alpha = 1.0
+		computer.queue_redraw()
+
 
 func set_paused(p: bool) -> void:
 	pause_menu.visible = p
-	buttons.set_paused(p)
+	if p:
+		pause_menu.restyle()
+	if computer != null:
+		computer.queue_redraw()
 	_pad_refocus()
 
+
 # --------------------------------------------------------------------------- game controller
-## The open panel the controller works in: settings box, else trainer popover, else the pause menu (null = none).
 func pad_panel() -> Control:
-	for c in [settings_box, trainer_pop, pause_menu]:
-		if (c as Control).visible:
+	for c in [settings_box, trainer_pop, pause_menu, editor]:
+		if c != null and (c as Control).visible:
 			return c
 	return null
 
-## Put the controller on the open panel's first button (or let go when none is open).
+
 func _pad_refocus() -> void:
 	var p := pad_panel()
 	var f := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
@@ -778,8 +842,7 @@ func _pad_refocus() -> void:
 	if f == null or not p.is_ancestor_of(f) or not f.is_visible_in_tree():
 		HudKit.pad_focus(p)
 
-## Move the controller's place inside the open panel only: the nearest button that way (dir = a unit step).
-## Returns false when nothing is open (the d-pad then nudges the resistance, as Up / Down on a keyboard).
+
 func pad_nav(dir: Vector2) -> bool:
 	var p := pad_panel()
 	if p == null:
@@ -808,6 +871,7 @@ func pad_nav(dir: Vector2) -> bool:
 		best.grab_focus()
 	return true
 
+
 func _pad_targets(n: Node, out: Array) -> Array:
 	for ch in n.get_children():
 		if ch is Control and (ch as Control).is_visible_in_tree():
@@ -817,239 +881,80 @@ func _pad_targets(n: Node, out: Array) -> Array:
 			_pad_targets(c, out)
 	return out
 
-## Clear the ride's numbers and charts (new ride).
+
 func reset_stats() -> void:
 	for k in _acc:
 		_acc[k] = 0.0
 	_h_power = PackedFloat32Array()
-	_h_hr = PackedFloat32Array()
-	_h_cad = PackedFloat32Array()
-	_h_speed = PackedFloat32Array()
 	_sum_p = 0.0
 	_n_p = 0
+	_max_p = 0.0
 	_sum_hr = 0.0
 	_n_hr = 0
 	_max_hr = 0.0
+	_sum_cad = 0.0
+	_n_cad = 0
 	_np4 = 0.0
 	_n_np = 0
-	_tick = -1
+	_kj = 0.0
+	_coins = 0
+	_coin_mult = 1.0
 	_text_t = 0.0
-	_rider_pos = Vector2(-1, -1)
-	_climb_shown = false
-	climb.visible = false
-	strip.reset_widths()
-	rider_box.reset()
-	map_panel.view.snap()
+	_toast_t = 0.0
+	state = null
+	if computer != null:
+		computer.state = null
+		computer.toast_text = ""
+		computer.toast_alpha = 0.0
+		computer.climber_drawer_dismissed = false
+		computer.climber_drawer_expanded = false
+		computer.metrics = {
+			"avg_p": 0.0, "np": 0.0, "max_p": 0.0, "avg_hr": 0.0, "max_hr": 0.0,
+			"avg_cad": 0.0, "avg_spd": 0.0, "kj": 0.0, "if_val": 0.0, "tss": 0.0,
+			"coins": 0, "coin_mult": 1.0,
+			"power_hist": PackedFloat32Array(),
+		}
+		if computer.map_view != null:
+			computer.map_view.snap()
 	street_tag.snap()
-	profile.set_focus(-1.0, -1.0, "")
+	street_tag.visible = false
 	close_popovers()
 	set_paused(false)
-	for c in [power_chart, hr_chart, cad_chart, speed_chart]:
-		(c as UIWidgets.TimeChart).values = PackedFloat32Array()
-		(c as Control).queue_redraw()
-	state = null
-	restyle_all()        # also picks up anything changed in the menu's settings since the last ride
+	restyle_all()
+
 
 func update_ride(dt: float, st: RideState) -> void:
 	state = st
-	# Text panels four times a second; the sensor numbers when RideState refreshes them (1 Hz).
-	_text_t -= dt
-	if _text_t <= 0.0:
-		_text_t = 0.25
-		_refresh_text(st)
-	if st.tick != _tick:
-		_tick = st.tick
-		rider_box.set_values(st.power3s, st.wkg, st.zone, st.hr, st.cadence, float(Settings.ftp))
-	# Every frame: the map and profile markers, and the rider box following the bike.
-	if map_panel.visible:
-		map_panel.view.pos = st.pos
-		map_panel.view.pos_s = st.route_s
-		map_panel.view.advance(dt)
-		map_panel.view.queue_redraw()
-		street_tag.update(st.route_s)
-	elif street_tag.visible:
-		street_tag.visible = false
-	profile.pos_s = st.progress_dist
-	profile.refresh()
-	_place_rider(dt, st.anchor)
+	if computer != null:
+		computer.state = st
 	if not st.paused and st.started:
 		_sample(dt, st.power, float(st.hr) if st.hr != null else 0.0, float(st.cadence) if st.cadence != null else 0.0, st.speed)
+	if street_tag.has_names:
+		street_tag.update(st.route_s)
+		street_tag.visible = false
+		if computer != null:
+			computer.street_name = street_tag.shown
 	if _toast_t > 0.0:
 		_toast_t -= dt
-		toast_note.modulate.a = clampf(_toast_t, 0.0, 1.0)
-		if _toast_t <= 0.0:
-			toast_note.visible = false
+		if computer != null:
+			computer.toast_alpha = clampf(_toast_t, 0.0, 1.0)
+			if _toast_t <= 0.0:
+				computer.toast_text = ""
+	_text_t -= dt
+	if _text_t <= 0.0:
+		_text_t = 0.20
+		if computer != null:
+			var imp := HudKit.imperial()
+			var avg_spd := (st.distance / maxf(st.elapsed_time, 1.0)) * (2.23694 if imp else 3.6) if st.elapsed_time > 1.0 else 0.0
+			computer.metrics["avg_spd"] = avg_spd
+			computer.metrics["coins"] = _coins
+			computer.metrics["coin_mult"] = _coin_mult
+			computer.queue_redraw()
 	fps_l.text = "%d fps" % Engine.get_frames_per_second() if Settings.show_fps else ""
 
-## The speed block's contents: [speed, unit, lap chip, [[label, value, small, unit], ...]].
-func _stats(st: RideState) -> Array:
-	var imp := HudKit.imperial()
-	# Routes that go round (loops, and single-line routes ridden out and back) number their laps;
-	# an out-and-back also says which way you're heading.
-	var lap := ""
-	if st.laps_shown:
-		lap = "LAP %d" % (st.lap + 1) + ((" · " + st.leg) if st.leg != "" else "")
-	var cells := [
-		["DISTANCE", "%.1f" % HudKit.dist(st.progress_dist if st.journey else st.distance), " / %.1f" % HudKit.dist(st.total_distance), HudKit.dist_unit()],
-		["CLIMBED", str(int(round(st.elevation_gain * (3.28084 if imp else 1.0)))), "", "ft" if imp else "m"],
-		["TIME", HudKit.time_text(st.elapsed_time), "", ""],
-	]
-	return ["%.1f" % (st.speed * (2.23694 if imp else 3.6)), "mph" if imp else "km/h", lap, cells]
 
-func _refresh_text(st: RideState) -> void:
-	strip.set_stats(_stats(st))
-	grad.grade = st.gradient
-	grad.queue_redraw()
-	# Climb card: appears with a short pop, only on a climb or a saved segment.
-	var on_climb: bool = st.current_climb != null and Settings.hud_climb_card
-	# The card grows with the number of riders in the race.
-	var card_h := HudPanels.ClimbCard.height_for(st.current_climb) if on_climb else HudPanels.ClimbCard.H
-	if on_climb and on_climb == _climb_shown and absf(card_h - _climb_h) > 0.5:
-		_climb_h = card_h
-		_layout_left()
-	_climb_h = card_h
-	if on_climb != _climb_shown:
-		_climb_shown = on_climb
-		climb.visible = on_climb
-		_layout_left()
-		if on_climb:
-			if _climb_tween:
-				_climb_tween.kill()
-			var y := climb.position.y
-			climb.position.y = y - 10.0 * K
-			climb.modulate.a = 0.0
-			_climb_tween = create_tween().set_parallel(true)
-			_climb_tween.tween_property(climb, "position:y", y, 0.25).set_ease(Tween.EASE_OUT)
-			_climb_tween.tween_property(climb, "modulate:a", 1.0, 0.25)
-	if on_climb:
-		climb.info = st.current_climb
-		climb.queue_redraw()
-	# While a segment or climb is being raced, the elevation profile shows just that stretch.
-	var card = st.current_climb
-	if card != null and card.get("timed", false) and not card.get("finished", false) and card.has("start"):
-		profile.set_focus(float(card["start"]) + st.profile_off, float(card["end"]) + st.profile_off, str(card["name"]))
-	else:
-		profile.set_focus(-1.0, -1.0, "")
-	# Workout card.
-	var wk := st.workout != null
-	if wk != workout_card.visible:
-		workout_card.visible = wk
-		_layout_left()
-	if wk:
-		workout_card.info = st.workout
-		workout_card.queue_redraw()
-	# Profile header.
-	var n: Dictionary = st.next
-	var nt := ""
-	if not n.is_empty():
-		match str(n.get("kind", "")):
-			"summit":
-				nt = "Next: summit in %s" % HudKit.dist_text(float(n["dist"]))
-				if float(n.get("descent", 0.0)) > 0.0:
-					nt += " · descent %s" % HudKit.dist_text(float(n["descent"]))
-			"lap":
-				nt = "Next: end of lap in %s" % HudKit.dist_text(float(n["dist"]))
-			"turn":
-				nt = "Next: turning point in %s" % HudKit.dist_text(float(n["dist"]))
-			_:
-				nt = "Next: finish in %s" % HudKit.dist_text(float(n["dist"]))
-	profile.next_text = nt
-	# Trainer panel.
-	var t: Dictionary = st.trainer
-	match str(t.get("mode", "SIM")):
-		"ERG":
-			trainer.mode = "ERG"
-			trainer.mode_val = "%d W" % int(round(float(t.get("erg_watts", 0.0))))
-		"FREE":
-			trainer.mode = "FREE"
-			trainer.mode_val = ""
-		_:
-			trainer.mode = "SIM"
-			trainer.mode_val = "%d%%" % int(round(float(t.get("difficulty", 0.5)) * 100.0))
-	trainer.sensors = st.sensors
-	trainer.queue_redraw()
-
-## The rider box sits 20 px to the right of the rider's head (top of the figure), or to the left
-## when there's no room on the right. Eased, so it doesn't shake with the camera.
-func _place_rider(dt: float, a) -> void:
-	var bw := rider_box.size.x
-	var bh := rider_box.size.y
-	var m := M * K
-	var floor_y := _row_top()
-	var want: Vector2
-	if a != null:
-		var left: float = float(a["right"]) + 20.0 * K
-		var limit := size.x - m - ((300.0 + GAP) * K if Settings.hud_charts else 0.0)
-		# Keep clear of the right column (its lowest panel reaches furthest left) while level with it.
-		if float(a["top"]) < grad.position.y + grad.size.y + GAP * K:
-			limit = minf(limit, grad.position.x - HudKit.SKEW * grad.size.y * 0.5 - GAP * K)
-		if left + bw > limit:
-			var other: float = float(a["left"]) - 20.0 * K - bw
-			left = other if other >= m else limit - bw
-		var top := clampf(float(a["top"]) + 4.0 * K, m, floor_y - bh)
-		want = Vector2(left, top)
-	else:
-		want = Vector2((size.x - bw) * 0.5, floor_y - bh)     # first person: centred above the bottom row
-	if _rider_pos.x < 0.0 or dt <= 0.0:
-		_rider_pos = want
-	else:
-		_rider_pos = _rider_pos.lerp(want, 1.0 - exp(-14.0 * dt))
-	rider_box.position = _rider_pos.round()
-
-# --------------------------------------------------------------------------- checks (testing)
-## Which panels overlap each other or the bike, and which stick out of the safe area. Empty
-## "issues" means the layout is clean. Also says how far the rider box's bottom edge is from the
-## wheel line (px, 0 = level).
-func layout_report() -> Dictionary:
-	var items := []
-	var named := {"strip": strip, "climb": climb, "workout": workout_card, "rider": rider_box, "map": map_panel,
-		"gradient": grad, "trainer": trainer, "profile": profile, "buttons": buttons, "paused": pause_menu,
-		"power_chart": power_chart, "cadence_chart": cad_chart, "hr_chart": hr_chart, "speed_chart": speed_chart}
-	for key in named:
-		var c: Control = named[key]
-		if c.visible:
-			items.append([key, Rect2(c.position, c.size)])
-	var out := {"size": [size.x, size.y], "issues": [], "rider_bottom_minus_wheel": null, "rects": {}}
-	if state != null and state.anchor != null:
-		var a: Dictionary = state.anchor
-		items.append(["bike", Rect2(float(a["left"]), float(a["top"]), float(a["right"]) - float(a["left"]), float(a["wheel_y"]) - float(a["top"]))])
-		out["rider_bottom_minus_wheel"] = snappedf(rider_box.position.y + rider_box.size.y - float(a["wheel_y"]), 0.1)
-	var safe := Rect2(Vector2.ZERO, size).grow(-(M * K - 1.0))
-	for i in items.size():
-		var ra: Rect2 = items[i][1]
-		out["rects"][items[i][0]] = [snappedf(ra.position.x, 0.1), snappedf(ra.position.y, 0.1), snappedf(ra.size.x, 0.1), snappedf(ra.size.y, 0.1)]
-		if items[i][0] != "bike" and not safe.encloses(ra):
-			out["issues"].append("%s outside safe area" % items[i][0])
-		for j in range(i + 1, items.size()):
-			if ra.grow(-0.5).intersects(items[j][1]):
-				out["issues"].append("%s/%s" % [items[i][0], items[j][0]])
-	return out
-
-## Click (press and release) a control through the normal input path. `what` is camera / trainer /
-## pause / gear / close / map / profile / pop_close, the pause screen's resume / end / devices / settings,
-## or a point "x,y" in canvas px.
-func test_click(what: String) -> void:
-	var targets := {"camera": buttons.camera, "trainer": buttons.trainer, "pause": buttons.pause, "gear": trainer.gear,
-		"close": settings_box.close_btn, "map": map_panel.tap, "devices": pause_menu.btns["devices"],
-		"resume": pause_menu.btns["resume"], "end": pause_menu.btns["end"], "settings": pause_menu.btns["settings"],
-		"profile": profile.tap, "pop_close": trainer_pop.close_btn}
-	var at := Vector2.ZERO
-	if targets.has(what):
-		at = (targets[what] as Control).get_global_rect().get_center()
-	else:
-		var xy := what.split(",")
-		at = Vector2(float(xy[0]), float(xy[1]))
-	for down in [true, false]:
-		var e := InputEventMouseButton.new()
-		e.button_index = MOUSE_BUTTON_LEFT
-		e.pressed = down
-		e.position = at
-		e.global_position = at
-		get_viewport().push_input(e, true)
-
-# --------------------------------------------------------------------------- charts
-## One sample per second into the charts' history, plus ride averages and normalised power.
 func _sample(dt: float, power: float, hr: float, cad: float, v: float) -> void:
+	_kj += power * dt / 1000.0
 	_acc["p"] += power * dt
 	_acc["hr"] += hr * dt
 	_acc["cad"] += cad * dt
@@ -1060,19 +965,20 @@ func _sample(dt: float, power: float, hr: float, cad: float, v: float) -> void:
 	var t: float = _acc["t"]
 	var p: float = _acc["p"] / t
 	var h: float = _acc["hr"] / t
-	var imp := HudKit.imperial()
+	var c: float = _acc["cad"] / t
 	_h_power = _pushed(_h_power, p)
-	_h_hr = _pushed(_h_hr, h)
-	_h_cad = _pushed(_h_cad, _acc["cad"] / t)
-	_h_speed = _pushed(_h_speed, _acc["v"] / t * (2.23694 if imp else 3.6))
 	for k in _acc:
 		_acc[k] = 0.0
 	_sum_p += p
 	_n_p += 1
+	_max_p = maxf(_max_p, p)
 	if h > 0.0:
 		_sum_hr += h
 		_n_hr += 1
 		_max_hr = maxf(_max_hr, h)
+	if c > 0.0:
+		_sum_cad += c
+		_n_cad += 1
 	if _h_power.size() >= 30:
 		var r := 0.0
 		for i in range(_h_power.size() - 30, _h_power.size()):
@@ -1080,35 +986,67 @@ func _sample(dt: float, power: float, hr: float, cad: float, v: float) -> void:
 		r /= 30.0
 		_np4 += r * r * r * r
 		_n_np += 1
-	if not Settings.hud_charts:
-		return
-	var ftp := float(Settings.ftp)
-	var mhr := float(Settings.max_hr)
-	var avg := int(_sum_p / maxf(_n_p, 1))
-	power_chart.zone_tops = UIWidgets.POWER_ZONE_TOPS.map(func(f): return f * ftp)
-	power_chart.refs = [[ftp, "FTP %d" % int(ftp)]]
-	power_chart.floor_max = ftp * 1.3
-	power_chart.values = _h_power
-	power_chart.stats = "avg %d   NP %d" % [avg, int(pow(_np4 / maxf(_n_np, 1), 0.25)) if _n_np > 0 else avg]
-	power_chart.big = "%d" % int(round(p))
-	power_chart.big_color = HudKit.zone_color(UIWidgets.power_zone(p, ftp))
-	hr_chart.zone_tops = UIWidgets.HR_ZONE_TOPS.map(func(f): return f * mhr)
-	hr_chart.values = _h_hr
-	hr_chart.stats = ("avg %d   max %d" % [int(_sum_hr / _n_hr), int(_max_hr)]) if _n_hr > 0 else "no HR strap"
-	hr_chart.big = ("%d" % int(h)) if h > 0.0 else "--"
-	cad_chart.values = _h_cad
-	cad_chart.big = "%d" % int(round(_h_cad[_h_cad.size() - 1]))
-	speed_chart.values = _h_speed
-	speed_chart.unit = "mph" if imp else "km/h"
-	speed_chart.big = "%.1f" % _h_speed[_h_speed.size() - 1]
-	for c in [power_chart, hr_chart, cad_chart, speed_chart]:
-		(c as Control).queue_redraw()
+	if computer != null:
+		var avg := _sum_p / maxf(float(_n_p), 1.0)
+		var np_v := pow(_np4 / maxf(float(_n_np), 1.0), 0.25) if _n_np > 0 else avg
+		var ftp := maxf(float(Settings.ftp), 1.0)
+		var if_v := np_v / ftp if np_v > 0.0 else 0.0
+		var el := state.elapsed_time if state != null else float(_n_p)
+		var tss_v := (el * np_v * if_v) / (ftp * 3600.0) * 100.0 if if_v > 0.0 else 0.0
+		computer.metrics["avg_p"] = avg
+		computer.metrics["np"] = np_v
+		computer.metrics["max_p"] = _max_p
+		computer.metrics["avg_hr"] = (_sum_hr / float(_n_hr)) if _n_hr > 0 else 0.0
+		computer.metrics["max_hr"] = _max_hr
+		computer.metrics["avg_cad"] = (_sum_cad / float(_n_cad)) if _n_cad > 0 else 0.0
+		computer.metrics["kj"] = _kj
+		computer.metrics["if_val"] = if_v
+		computer.metrics["tss"] = tss_v
+		computer.metrics["power_hist"] = _h_power
+
 
 static func _pushed(arr: PackedFloat32Array, v: float) -> PackedFloat32Array:
 	arr.append(v)
 	if arr.size() > HIST:
 		arr.remove_at(0)
 	return arr
+
+
+func layout_report() -> Dictionary:
+	var out := {"size": [size.x, size.y], "issues": [], "rects": {}}
+	if computer != null and computer.visible:
+		var r := Rect2(computer.position, computer.size)
+		out["rects"]["computer"] = [snappedf(r.position.x, 0.1), snappedf(r.position.y, 0.1), snappedf(r.size.x, 0.1), snappedf(r.size.y, 0.1)]
+	return out
+
+
+func test_click(what: String) -> void:
+	match what:
+		"camera":
+			camera_pressed.emit()
+		"trainer":
+			toggle_trainer()
+		"pause":
+			pause_pressed.emit()
+		"gear", "settings":
+			toggle_settings()
+		"edit":
+			computer.set_edit_mode(not computer.edit_mode)
+		"next":
+			computer.next_screen(1)
+		"prev":
+			computer.next_screen(-1)
+		"close":
+			settings_box.visible = false
+		"pop_close":
+			_close_trainer()
+		"resume":
+			_pause_choice("resume")
+		"end":
+			_pause_choice("end")
+		"devices":
+			_pause_choice("devices")
+
 
 ## "m:ss", or "h:mm:ss" from an hour up (summary.gd uses it).
 static func _fmt_time(sec: float) -> String:

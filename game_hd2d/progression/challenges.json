@@ -1,0 +1,51 @@
+[
+  {
+    "id": "first_10",
+    "metric": "distance",
+    "target": 10000,
+    "period": "once",
+    "coins": 12,
+    "title": "Ride 10 km in one session"
+  },
+  {
+    "id": "climb_250",
+    "metric": "ascent",
+    "target": 250,
+    "period": "once",
+    "coins": 15,
+    "title": "Climb 250 m in one session"
+  },
+  {
+    "id": "route_finish",
+    "metric": "route_finish",
+    "target": 1,
+    "period": "once",
+    "coins": 10,
+    "title": "Finish a route from the start"
+  },
+  {
+    "id": "steep_km",
+    "metric": "steep_distance",
+    "target": 1000,
+    "period": "once",
+    "coins": 25,
+    "item": "bike_2_2",
+    "title": "Ride 1 km continuously at 8% or steeper"
+  },
+  {
+    "id": "daily_15",
+    "metric": "distance",
+    "target": 15000,
+    "period": "daily",
+    "coins": 8,
+    "title": "Daily · Ride 15 km"
+  },
+  {
+    "id": "weekly_60",
+    "metric": "distance",
+    "target": 60000,
+    "period": "weekly",
+    "coins": 20,
+    "title": "Weekly · Ride 60 km"
+  }
+]

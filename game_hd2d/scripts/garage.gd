@@ -65,6 +65,12 @@ func _ready() -> void:
 			_test_crank = float(a.trim_prefix("--garage-crank="))
 	_build_preview()
 	_build_panels()
+	visibility_changed.connect(_update_preview_activity)
+	_update_preview_activity()
+
+func _update_preview_activity() -> void:
+	# Nested rider viewports can keep rendering even when the Garage page is hidden.
+	_vp.process_mode = Node.PROCESS_MODE_INHERIT if is_visible_in_tree() else Node.PROCESS_MODE_DISABLED
 
 func _build_preview() -> void:
 	var box := SubViewportContainer.new()

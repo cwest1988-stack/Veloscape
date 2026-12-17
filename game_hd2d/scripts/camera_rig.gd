@@ -46,16 +46,16 @@ var chase_pitch := 0.0
 ## A full-screen quad just in front of this camera reads the opaque picture and its depth; it draws first of the
 ## see-through things (render priority -128), so water and glass go on top of it. Taps nearer than the blur they
 ## would bring are left out, so a sharp house never smears into the blurred street behind it. The engine's own
-## depth of field (_lens) still adds its softer far and near blur.
+## depth of field (_lens) can add softer far and near blur with --dof.
 ## --tilt-mode=depth (default) | screen (main.gd: the screen-height blur, made gentle) | old (exactly the R1 look:
 ## screen-height, 8 px) ; --tilt=N blur in px at 1080p for whichever mode (0 = off). The compatibility renderer
 ## falls back to "screen".
 const TILT_SHARP := 20.0
 const CHASE_FOCUS_EXTRA := 7.0 # Keep nearby facades crisp before the distant blur starts.
 const TILT_REACH := 50.0
-const TILT_DEFAULT := {"depth": 3.0, "screen": 3.5, "old": 8.0}
+const TILT_DEFAULT := {"depth": 6.0, "screen": 3.5, "old": 8.0}
 var tilt_mode := "depth"
-var tilt_px := 5.0
+var tilt_px := float(TILT_DEFAULT["depth"])
 var _tilt_mi: MeshInstance3D
 var _tilt_mat: ShaderMaterial
 const TILT_SHADER := """
@@ -109,7 +109,7 @@ void fragment() {
 # (looks like high), high 28.2. Circle is the cheap shape here (half resolution): hexagon 42.0, box 36.6 at high.
 # The depth tilt-shift on top (camera_rig TILT_SHADER) would be another 2.5 ms for little more: low power leaves it out.
 const LOW_DOF_QUALITY := int(RenderingServer.DOF_BLUR_QUALITY_MEDIUM)
-var _no_dof := false                 # testing: --lp-no-dof (low power without the depth blur)
+var _no_dof := true
 const HD_FOV := 40.0
 func _lens(focus: Vector3) -> void:
 	var first := mode == Mode.FIRST_PERSON
@@ -139,12 +139,13 @@ func _ready() -> void:
 	var at := CameraAttributesPractical.new()
 	at.dof_blur_amount = 0.09
 	attributes = at
+	_no_dof = not OS.get_cmdline_user_args().has("--dof")
 	# (the default low quality leaves a faint screen-door pattern over the whole picture)
 	var dof_q := int(RenderingServer.DOF_BLUR_QUALITY_HIGH)
 	var dof_s := int(RenderingServer.DOF_BOKEH_CIRCLE)
 	if Settings.low():
 		dof_q = LOW_DOF_QUALITY
-		_no_dof = OS.get_cmdline_user_args().has("--lp-no-dof")
+		_no_dof = _no_dof or OS.get_cmdline_user_args().has("--lp-no-dof")
 	if OS.get_cmdline_user_args().has("--no-dof"):      # testing (15 Dec 2026): no depth-of-field blur at all
 		_no_dof = true
 	for a in OS.get_cmdline_user_args():      # testing: --dof-quality=0..3 (very low .. high), --dof-shape=0..2 (box, hexagon, circle)

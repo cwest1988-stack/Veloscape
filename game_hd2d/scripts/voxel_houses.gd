@@ -26,7 +26,7 @@ const SETS := {
 }
 const CELL_ROW := 60.0
 const CELL_HOUSE := 14.0
-const CACHE_V := 2
+const CACHE_V := 3  # Includes a position-only shadow mesh with matching LODs.
 
 static var _cache := {}
 
@@ -207,7 +207,7 @@ static func _house(path: String, card: Dictionary) -> ArrayMesh:
 	var cdir := Settings.cache_dir().path_join("voxel")
 	DirAccess.make_dir_recursive_absolute(cdir)
 	var stamp := str(FileAccess.get_modified_time(path))
-	var cfile := cdir.path_join("%s_%s_w%d_f%d_v%d.res" % [path.get_file().get_basename(), stamp, int(want_w * 100.0), int(front * 100.0), CACHE_V])
+	var cfile := cdir.path_join("%s_%s_w%d_f%d_v%d.res" % [path.get_file().get_basename(), stamp, int(want_w * 100.0), int(front * 100.0), 2 if Settings.lite else CACHE_V])
 	var m: ArrayMesh = null
 	if FileAccess.file_exists(cfile):
 		m = ResourceLoader.load(cfile, "", ResourceLoader.CACHE_MODE_IGNORE) as ArrayMesh
@@ -248,7 +248,46 @@ static func _lod_mesh(src: ArrayMesh, t: Transform3D) -> ArrayMesh:
 		arr[Mesh.ARRAY_TANGENT] = null
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, src.surface_get_material(si))
 	im.generate_lods(25.0, 60.0, [])
-	return im.get_mesh()
+	var model := im.get_mesh()
+	if not Settings.lite:
+		model.shadow_mesh = _shadow_mesh(im)
+	return model
+
+static func _shadow_indices(indices: PackedInt32Array, lookup: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	out.resize(indices.size())
+	for i in indices.size():
+		out[i] = lookup[indices[i]]
+	return out
+
+## Weld seams created by UVs and normals only in the depth mesh. Preserve each
+## surface, triangle winding and LOD so the shadow follows the visible geometry.
+static func _shadow_mesh(mesh: ImporterMesh) -> ArrayMesh:
+	var proxy := ArrayMesh.new()
+	for si in mesh.get_surface_count():
+		var arrays := mesh.get_surface_arrays(si)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var lookup := PackedInt32Array()
+		var unique := PackedVector3Array()
+		var seen := {}
+		for p in v:
+			if not seen.has(p):
+				seen[p] = unique.size()
+				unique.append(p)
+			lookup.append(seen[p])
+		var result := []
+		result.resize(Mesh.ARRAY_MAX)
+		result[Mesh.ARRAY_VERTEX] = unique
+		if arrays[Mesh.ARRAY_INDEX] != null:
+			result[Mesh.ARRAY_INDEX] = _shadow_indices(arrays[Mesh.ARRAY_INDEX], lookup)
+		else:
+			result[Mesh.ARRAY_INDEX] = lookup
+		var lods := {}
+		for level in mesh.get_surface_lod_count(si):
+			var edge := mesh.get_surface_lod_size(si, level)
+			lods[edge] = _shadow_indices(mesh.get_surface_lod_indices(si, level), lookup)
+		proxy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result, [], lods)
+	return proxy
 
 static func _nothing() -> ArrayMesh:
 	var arr := []

@@ -1,0 +1,192 @@
+[
+  {
+    "id": "basic",
+    "appearance_id": "rb_road",
+    "tier": "basic",
+    "stats": {
+      "type": "endurance",
+      "aero": 1,
+      "weight": 9,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Original_Male.glb",
+    "price": 0,
+    "brand": "Starter",
+    "type": "endurance",
+    "name": "Veloscape Basic",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_0_0",
+    "appearance_id": "kinesis_aithein",
+    "tier": "entry",
+    "stats": {
+      "type": "endurance",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Kinesis_Male.glb",
+    "price": 65,
+    "brand": "Ridgeline Cycles",
+    "type": "endurance",
+    "name": "Ridgeline Cycles ENTRY",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_0_1",
+    "appearance_id": "canyon_endurace",
+    "tier": "mid",
+    "stats": {
+      "type": "climbing",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Canyon_Male.glb",
+    "price": 325,
+    "brand": "Ridgeline Cycles",
+    "type": "climbing",
+    "name": "Ridgeline Cycles MID",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_0_2",
+    "appearance_id": "wilier",
+    "tier": "pro",
+    "stats": {
+      "type": "aero",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Wilier_Male.glb",
+    "price": 1250,
+    "brand": "Ridgeline Cycles",
+    "type": "aero",
+    "name": "Ridgeline Cycles PRO",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_1_0",
+    "appearance_id": "canyon_endurace",
+    "tier": "entry",
+    "stats": {
+      "type": "endurance",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Canyon_Male.glb",
+    "price": 65,
+    "brand": "Apex Velo",
+    "type": "endurance",
+    "name": "Apex Velo ENTRY",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_1_1",
+    "appearance_id": "wilier",
+    "tier": "mid",
+    "stats": {
+      "type": "climbing",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Wilier_Male.glb",
+    "price": 325,
+    "brand": "Apex Velo",
+    "type": "climbing",
+    "name": "Apex Velo MID",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_1_2",
+    "appearance_id": "supersix_54",
+    "tier": "pro",
+    "stats": {
+      "type": "aero",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Cannondale_Male.glb",
+    "price": 1250,
+    "brand": "Apex Velo",
+    "type": "aero",
+    "name": "Apex Velo PRO",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_2_0",
+    "appearance_id": "wilier",
+    "tier": "entry",
+    "stats": {
+      "type": "endurance",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Wilier_Male.glb",
+    "price": 65,
+    "brand": "Corsa Works",
+    "type": "endurance",
+    "name": "Corsa Works ENTRY",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_2_1",
+    "appearance_id": "supersix_54",
+    "tier": "mid",
+    "stats": {
+      "type": "climbing",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Cannondale_Male.glb",
+    "price": 325,
+    "brand": "Corsa Works",
+    "type": "climbing",
+    "name": "Corsa Works MID",
+    "setting": "bike_model",
+    "unlock_condition": ""
+  },
+  {
+    "id": "bike_2_2",
+    "appearance_id": "rb_road",
+    "tier": "pro",
+    "stats": {
+      "type": "aero",
+      "aero": 1,
+      "weight": 8,
+      "handling": 1
+    },
+    "slot": "bike",
+    "sprite_path": "assets/models/garage_v14/Original_Male.glb",
+    "price": 1250,
+    "brand": "Corsa Works",
+    "type": "aero",
+    "name": "Corsa Works PRO",
+    "setting": "bike_model",
+    "unlock_condition": "steep_km"
+  }
+]

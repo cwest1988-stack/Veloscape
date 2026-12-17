@@ -198,13 +198,32 @@ func _build_poles(world: WorldData, lines: Array, wood: Material, black: Materia
 		_add_mesh(cap_st, black)
 	_add_mesh(wire_st, wire_mat)
 
-## One MultiMesh of a custom model at these transforms.
-func _add_instances(mesh: Mesh, xforms: Array, col := Color(-1, 0, 0), by_place := true) -> MultiMeshInstance3D:
+## Bound each instance batch spatially so camera and shadow passes can
+## cull distant fields independently. The parent still controls seasonal visibility.
+const INSTANCE_CELL := 128.0
+func _add_instances(mesh: Mesh, xforms: Array, col := Color(-1, 0, 0), by_place := true) -> Node3D:
 	if by_place and _w != null and not _w.j_owner.is_empty():
 		# a journey section: only what stands on its own tiles (by_place false: the caller chose by route distance)
 		xforms = xforms.filter(func(t): return _w.owns_xz((t as Transform3D).origin.x, (t as Transform3D).origin.z))
 	if xforms.is_empty():
 		return null
+	if xforms.size() <= 1:
+		return _instance_batch(self, mesh, xforms, col)
+	var cells := {}
+	for xf: Transform3D in xforms:
+		var key := Vector2i(floori(xf.origin.x / INSTANCE_CELL), floori(xf.origin.z / INSTANCE_CELL))
+		if not cells.has(key):
+			cells[key] = []
+		cells[key].append(xf)
+	if cells.size() == 1:
+		return _instance_batch(self, mesh, xforms, col)
+	var group := Node3D.new()
+	add_child(group)
+	for batch in cells.values():
+		_instance_batch(group, mesh, batch, col)
+	return group
+
+func _instance_batch(parent: Node3D, mesh: Mesh, xforms: Array, col: Color) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = col.r >= 0.0
@@ -216,12 +235,12 @@ func _add_instances(mesh: Mesh, xforms: Array, col := Color(-1, 0, 0), by_place 
 			mm.set_instance_color(i, col)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
-	add_child(mmi)
+	parent.add_child(mmi)
 	return mmi
 
 ## Something that is only out in the fields part of the year (bales): main.gd _season_world shows / hides the group
 ## "hd_seasonal" by its "season_window" (from, to in season units; 0 = 1 March; may run past 4 into the next year).
-func _seasonal(mmi: MultiMeshInstance3D, from: float, to: float) -> void:
+func _seasonal(mmi: Node3D, from: float, to: float) -> void:
 	if mmi == null:
 		return
 	mmi.add_to_group("hd_seasonal")

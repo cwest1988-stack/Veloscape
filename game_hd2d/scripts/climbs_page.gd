@@ -190,8 +190,8 @@ func _pick(i: int) -> void:
 	_title.text = "%d. %s" % [int(c.get("n", 0)), str(c.get("name", "?"))]
 	_sub.text = "%s\n%s  ·  %s" % [str(c.get("area", "")), str(c.get("region", "")), str(c.get("side", ""))]
 	if c.has("length_m"):
-		_stats.text = "%.2f km   +%d m\naverage %.1f%%   steepest %.0f%%" % [float(c["length_m"]) / 1000.0,
-			int(c.get("gain_m", 0)), float(c.get("avg_pct", 0.0)), float(c.get("max_pct", 0.0))]
+		_stats.text = "%.2f km   +%d m\naverage %.1f%%   steepest %.0f%%   x%.1f at average" % [float(c["length_m"]) / 1000.0,
+			int(c.get("gain_m", 0)), float(c.get("avg_pct", 0.0)), float(c.get("max_pct", 0.0)), preload("res://scripts/ride_coins.gd").grade_multiplier(float(c.get("avg_pct", 0.0)))]
 	else:
 		_stats.text = ""
 	var lines: Array = []

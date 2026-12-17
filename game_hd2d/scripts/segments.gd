@@ -303,7 +303,7 @@ class Tracker extends RefCounted:
 		var tr := trace.duplicate()
 		tr.append([snappedf(time, 0.01), seg_len])
 		var ride := {"time": snappedf(time, 0.01), "date": Time.get_datetime_string_from_system(false, true),
-			"power": int(round(_energy / maxf(time, 1.0))), "trace": tr}
+			"power": int(round(_energy / maxf(time, 1.0))), "trace": tr, "bike": Settings.bike_model}
 		var result: Array = [{"ghost": -1, "gap": 0.0}]
 		for i in field.size():
 			result.append({"ghost": i, "gap": time - float(field[i]["time"])})

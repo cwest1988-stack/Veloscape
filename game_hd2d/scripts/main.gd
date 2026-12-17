@@ -153,6 +153,7 @@ var _heading_prev := 0.0
 var _yaw_rate := 0.0
 var _in_climb = null
 var _menu_orbit := 0.0
+var _loader_layer: CanvasLayer
 var _warm := 0             # the warm-up behind the start-up loader (_warm_up): 0 off, 1 menu view, 2 Ride page, 3 ride view, 4 intro
 var _p0 := 0.9             # the share of the loading bar the start-up takes (the warm-up has the rest)
 var _tour_key := ""        # set when this start-up tours the route (_warm_up): what the tour is done for (_warm_key)
@@ -166,7 +167,64 @@ var reveal_img: Image
 var reveal_tex: ImageTexture
 var _shot_idx := -1
 
+const RideCoins := preload("res://scripts/ride_coins.gd")
+const ProgressionProfile := preload("res://scripts/progression_profile.gd")
+var ride_coins := RideCoins.new()
+var coin_label: Label
+var coin_tier := 1
+var checkpointed_coins := 0.0
+var coin_route_finished := false
+var coin_route_start := 0.0
+var isolated_climb_end := -1.0
+
+func _save_progression(final_ride: bool) -> void:
+	var profile := ProgressionProfile.load_profile()
+	var total := ride_coins.base_coins + ride_coins.climbing_coins
+	var delta := maxf(0.0, total - checkpointed_coins)
+	if delta <= 0.0 and not final_ride:
+		return
+	var bonus := 0
+	if final_ride:
+		bonus = ProgressionProfile.award_challenges(profile, {
+			"distance": ride_coins.eligible_distance,
+			"ascent": _ride_stats.get("ascent", 0),
+			"steep_distance": ride_coins.longest_steep_distance,
+			"route_finish": int(coin_route_finished),
+		})
+	profile.balance = float(profile.balance) + delta + bonus
+	profile["lifetime_coins"] = float(profile.get("lifetime_coins", 0.0)) + delta + bonus
+	if final_ride and ride_coins.eligible_distance > 0.0:
+		var rides: Array = profile.get("rides", [])
+		rides.append({
+			"name": world.name,
+			"date": Time.get_datetime_string_from_system(),
+			"distance": ride_coins.eligible_distance,
+			"ascent": _ride_stats.get("ascent", 0),
+			"time": _ride_stats.get("time", 0),
+		})
+		profile["rides"] = rides
+	if ProgressionProfile.save_profile(profile):
+		checkpointed_coins = total
+		if final_ride:
+			if OS.get_cmdline_user_args().has("--progression-test"):
+				print("PROGRESSION payout %.4f, wallet %.4f" % [total + bonus, profile.balance])
+			_ride_stats["coin_balance"] = profile.balance
+			_ride_stats["challenge_coins"] = bonus
+	elif final_ride:
+		_ride_stats["coin_save_failed"] = true
+
+func _update_coin_hud() -> void:
+	var c_val := int(ride_coins.base_coins + ride_coins.climbing_coins)
+	coin_label.text = "%d coins   x%.1f" % [c_val, ride_coins.multiplier]
+	if hud != null:
+		hud.set_coins(c_val, ride_coins.multiplier)
+	var tier := int(ride_coins.multiplier)
+	if tier > coin_tier:
+		coin_tier = tier
+
 func _ready() -> void:
+	if not Array(OS.get_cmdline_user_args()).any(func(arg): return arg.begins_with("--kit=")):
+		ProgressionProfile.apply_loadout()
 	for a in OS.get_cmdline_user_args():
 		var kv: PackedStringArray = a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
@@ -213,11 +271,10 @@ func _ready() -> void:
 	add_child(ui)
 	# The start-up loader: the boot splash picture with a progress bar (scripts/loader_screen.gd), on its
 	# own layer above the menu until the menu's first route has been drawn.
-	var load_layer := CanvasLayer.new()
-	load_layer.layer = 20
-	add_child(load_layer)
-	loader = preload("res://scripts/loader_screen.gd").new()
-	load_layer.add_child(loader)
+	_loader_layer = CanvasLayer.new()
+	_loader_layer.layer = 20
+	add_child(_loader_layer)
+	_show_loader()
 	overlay = UIWidgets.label("", 36, UIWidgets.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	UIWidgets.place(overlay, 0.5, 0.5, -500, -30, 1000, 60)
 	overlay.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
@@ -251,8 +308,114 @@ func _ready() -> void:
 	_p0 = (0.12 if _tour_key != "" else 0.30) if warm else 0.9
 	if _tour_key != "" and not args.has("no-compile-pass"):
 		_sw = ShaderWarm.new()
-	var preset := Settings.quality_preset()
 	var st := LoadTimer.new()
+	hud = Hud.new()
+	hud.visible = false
+	ui.add_child(hud)
+	coin_label = Label.new()
+	coin_label.visible = false
+	coin_label.position = Vector2(24, 12)
+	coin_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	coin_label.add_theme_constant_override("outline_size", 6)
+	hud.add_child(coin_label)
+	hud.camera_pressed.connect(func(): hud.toast("Camera: " + cam.cycle(), 1.5))
+	hud.pause_pressed.connect(_toggle_pause)
+	hud.devices_pressed.connect(_open_devices)
+	hud.end_pressed.connect(_end_ride)
+	hud.nudged.connect(_on_nudged)
+	hud.view_action.connect(_on_view_action)
+	hud.trainer_changed.connect(_on_trainer_changed)
+	if args.has("mock-ride"):
+		Devices.mock = true
+	summary = Summary.new()
+	summary.visible = false
+	ui.add_child(summary)
+	summary.closed.connect(_back_to_menu)
+	intervals = Intervals.new()
+	add_child(intervals)
+	intervals.finished.connect(func(ok, msg): if _upload_from == "ride": summary.set_upload(msg, "ok" if ok else "fail"))
+	summary.upload_requested.connect(_upload_ride)
+	summary.save_requested.connect(_save_ride)
+	menu = Menu.new()
+	ui.add_child(menu)
+	menu.start_ride.connect(_start_ride)
+	menu.preview_world.connect(_preview)
+	menu.settings_changed.connect(_on_settings_changed)
+	menu.overlay_closed.connect(_devices_closed)
+	menu.settings_changed.connect(_apply_season)
+	_apply_season()
+	# Menu maps only need route samples. Keep the full renderer for riding and shader warm-up.
+	if not args.has("world") and menu.selected_world >= 0:
+		_preview(menu.worlds[menu.selected_world]["dir"])
+	if warm or args.has("pave-check"):
+		await _prepare_ride_scene(st)
+		if not args.has("world") and menu.world_data != null:
+			if await _load_world(menu.world_data.dir):
+				_place_rider(0.0)
+	st.mark("hud + menu")
+	print("Start-up: " + st.report() + " (%.1f s since launch)" % (Time.get_ticks_msec() / 1000.0))
+	ui.move_child(overlay, -1)
+	overlay.text = ""
+	state = State.MENU
+	# Draw the first menu frames behind the splash while the graphics pipeline settles.
+	_ls("Preparing the view", 1.0)
+	for i in (0 if _sw != null else 3):       # (with a compile pass its own first frames do this, with the bar moving)
+		await get_tree().process_frame
+	if warm and world != null:
+		await _warm_up()
+	if _sw != null:          # no warm-up after all: give the camera its world back
+		cam.cull_mask = _cull
+		_sw.free_all()
+		_sw = null
+	_set_menu_view(true)
+	loader.finish()
+	_offer_recovery()
+	if args.has("menu-page"):   # testing: open a menu page directly (ride/routes/workouts/devices/settings)
+		menu.call_deferred("_show_page", str(args["menu-page"]))
+	if args.has("import-gpx"):  # testing: run the GPX import as the Routes page's button would (no file dialog)
+		menu.call_deferred("_run_builder", str(args["import-gpx"]), false)
+	# Testing: a ride started from the command line rides by itself (--power=N, else 160 W) so
+	# screenshots and checks don't need a rider. In normal play nothing moves without power.
+	if args.has("trainer-rate"):
+		_trainer_rate = maxf(float(args["trainer-rate"]), 0.0) / 100.0
+	if args.has("power"):
+		Devices.virtual_power = float(args["power"])
+		Devices.auto_ride = true
+	elif args.has("autostart"):
+		Devices.virtual_power = 160.0
+		Devices.auto_ride = true
+	if args.has("world"):
+		var dir := Settings.worlds_dir().path_join(args["world"])
+		if args.has("autostart"):
+			var wk := {}
+			if args.has("workout"):
+				for w in menu.workouts:
+					if w["name"] == args["workout"]:
+						wk = w
+			_start_ride(dir, wk, float(args.get("start-km", "0")))
+		elif args.has("pave-check"):
+			await _load_world(dir)
+		else:
+			_preview(dir)
+
+func _show_loader() -> void:
+	if is_instance_valid(loader):
+		loader.queue_free()
+	loader = preload("res://scripts/loader_screen.gd").new()
+	_loader_layer.add_child(loader)
+
+func _set_menu_view(in_menu: bool) -> void:
+	# The Garage has its own SubViewport. Only suspend the road camera and its screen filter.
+	get_viewport().disable_3d = in_menu
+	if in_menu:
+		retro.visible = false
+	else:
+		_apply_retro()
+	if rider != null:
+		rider.visible = not in_menu
+
+func _prepare_ride_scene(st: LoadTimer) -> void:
+	var preset := Settings.quality_preset()
 	_ls("Loading textures", 0.0)
 	await get_tree().process_frame
 	tex = SharedTextures.new()
@@ -335,7 +498,7 @@ func _ready() -> void:
 	rider = Rider.new()
 	add_child(rider)
 	st.mark("rider")
-	_ls("Loading your route", 0.86)
+	_ls("Preparing the camera", 0.86)
 	await get_tree().process_frame
 	seg_signs = SignLib.new()
 	add_child(seg_signs)
@@ -359,82 +522,7 @@ func _ready() -> void:
 		_cull = cam.cull_mask
 		cam.cull_mask = ShaderWarm.LAYER
 
-	hud = Hud.new()
-	hud.visible = false
-	ui.add_child(hud)
-	hud.camera_pressed.connect(func(): hud.toast("Camera: " + cam.cycle(), 1.5))
-	hud.pause_pressed.connect(_toggle_pause)
-	hud.devices_pressed.connect(_open_devices)
-	hud.end_pressed.connect(_end_ride)
-	hud.nudged.connect(_on_nudged)
-	hud.view_action.connect(_on_view_action)
-	hud.trainer_changed.connect(_on_trainer_changed)
-	if args.has("mock-ride"):
-		Devices.mock = true
-	summary = Summary.new()
-	summary.visible = false
-	ui.add_child(summary)
-	summary.closed.connect(_back_to_menu)
-	intervals = Intervals.new()
-	add_child(intervals)
-	intervals.finished.connect(func(ok, msg): if _upload_from == "ride": summary.set_upload(msg, "ok" if ok else "fail"))
-	summary.upload_requested.connect(_upload_ride)
-	summary.save_requested.connect(_save_ride)
-	menu = Menu.new()
-	ui.add_child(menu)
-	menu.start_ride.connect(_start_ride)
-	menu.preview_world.connect(_preview)
-	menu.settings_changed.connect(_on_settings_changed)
-	menu.settings_changed.connect(_apply_retro)
-	menu.settings_changed.connect(_apply_upscale)
-	menu.overlay_closed.connect(_devices_closed)
-	menu.settings_changed.connect(_apply_season)
 	_apply_season()
-	# The menu picked its first route before we were listening: show it behind the menu now.
-	if not args.has("world"):
-		menu.refresh_worlds()
-	st.mark("hud + menu")
-	print("Start-up: " + st.report() + " (%.1f s since launch)" % (Time.get_ticks_msec() / 1000.0))
-	ui.move_child(overlay, -1)
-	overlay.text = ""
-	state = State.MENU
-	_offer_recovery()
-	# the first frame that draws the world compiles its shaders (a second or two): behind the loader
-	_ls("Preparing the view", 1.0)
-	for i in (0 if _sw != null else 3):       # (with a compile pass its own first frames do this, with the bar moving)
-		await get_tree().process_frame
-	if warm and world != null:
-		await _warm_up()
-	if _sw != null:          # no warm-up after all: give the camera its world back
-		cam.cull_mask = _cull
-		_sw.free_all()
-		_sw = null
-	loader.finish()
-	if args.has("menu-page"):   # testing: open a menu page directly (ride/routes/workouts/devices/settings)
-		menu.call_deferred("_show_page", str(args["menu-page"]))
-	if args.has("import-gpx"):  # testing: run the GPX import as the Routes page's button would (no file dialog)
-		menu.call_deferred("_run_builder", str(args["import-gpx"]), false)
-	# Testing: a ride started from the command line rides by itself (--power=N, else 160 W) so
-	# screenshots and checks don't need a rider. In normal play nothing moves without power.
-	if args.has("trainer-rate"):
-		_trainer_rate = maxf(float(args["trainer-rate"]), 0.0) / 100.0
-	if args.has("power"):
-		Devices.virtual_power = float(args["power"])
-		Devices.auto_ride = true
-	elif args.has("autostart"):
-		Devices.virtual_power = 160.0
-		Devices.auto_ride = true
-	if args.has("world"):
-		var dir := Settings.worlds_dir().path_join(args["world"])
-		if args.has("autostart"):
-			var wk := {}
-			if args.has("workout"):
-				for w in menu.workouts:
-					if w["name"] == args["workout"]:
-						wk = w
-			_start_ride(dir, wk, float(args.get("start-km", "0")))
-		else:
-			_preview(dir)
 
 ## The warm-up (owner, 3 Dec 2026: "apply first visit fix"). In a browser every shader is compiled the first time
 ## something using it is drawn, and each one stops the game for seconds: on a first visit the menu came up and then
@@ -471,7 +559,7 @@ func _warm_up() -> void:
 	_warm = 2
 	menu._show_page("ride")
 	said += ", Ride page %.1f s" % await _settle(60.0)
-	menu._show_page("title")
+	menu._show_page("city")
 	_warm = 3
 	var mode := cam.mode
 	var s0 := s
@@ -658,8 +746,14 @@ func _load_world(dir: String) -> bool:
 	terrain.clear()
 	terrain.setup(world, preset, tex.terrain_params())
 	lt.mark("terrain")
+	if is_instance_valid(loader):
+		_ls("Building roads", 0.89)
+		await get_tree().process_frame
 	road.build(world, tex)
 	lt.mark("road")
+	if is_instance_valid(loader):
+		_ls("Adding scenery", 0.93)
+		await get_tree().process_frame
 	water.build(world, tex)
 	lt.mark("water")
 	furniture.build(world, lib, tex)
@@ -673,6 +767,9 @@ func _load_world(dir: String) -> bool:
 	hd_forestry.build(world)       # HD-2D conifer plantations and Christmas tree farms (--no-forestry)
 	preload("res://scripts/hd_landmarks.gd").build_into(water, world)   # landmarks from the map (--no-landmarks)
 	lt.mark("road props")
+	if is_instance_valid(loader):
+		_ls("Preparing terrain", 0.97)
+		await get_tree().process_frame
 	cover.setup(world, tex, models, preset)
 	lt.mark("ground cover")
 	# Garden grass (builder "lawn_grass"): HD-2D skips it (scatter._skip_types: lawns are painted ground).
@@ -686,6 +783,9 @@ func _load_world(dir: String) -> bool:
 	if world.lane_side != side:
 		world.prepare_line(side)   # the riding line for the side of the road we ride on
 	lt.mark("scatter + line")
+	if is_instance_valid(loader):
+		_ls("Placing crossings", 0.99)
+		await get_tree().process_frame
 	if rail_br == null:
 		rail_br = preload("res://scripts/rail_bridges.gd").new()
 		add_child(rail_br)
@@ -725,12 +825,23 @@ class LoadTimer:
 		return "%d ms (%s)" % [Time.get_ticks_msec() - t0, ", ".join(parts)]
 
 func _preview(dir: String) -> void:
-	if _load_world(dir):
-		s = 0.0
-		_place_rider(0.0)
-		menu.show_world(world)
+	var preview := WorldData.new()
+	if preview.load_route(dir):
+		menu.show_world(preview)
 
 func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
+	if state != State.MENU:
+		return
+	state = State.BOOT
+	menu.visible = false
+	_show_loader()
+	if cam == null:
+		var st := LoadTimer.new()
+		await _prepare_ride_scene(st)
+		print("Ride preparation: " + st.report())
+	_ls("Loading your route", 0.87)
+	await get_tree().process_frame
+	await get_tree().process_frame
 	gear_trim = 0.0
 	_hill_seen = {}
 	_trainer_grade = 0.0
@@ -750,9 +861,15 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	# are set up again by jr.start below)
 	WorldData.j_live.clear()
 	RenderingServer.global_shader_parameter_set("world_origin", Vector2.ZERO)
-	if not _load_world(dir):
+	if not await _load_world(dir):
 		_resume = {}
+		_set_menu_view(true)
+		state = State.MENU
+		menu.visible = true
+		loader.finish()
 		return
+	_set_menu_view(false)
+	loader.finish()
 	var rt := LoadTimer.new()
 	s = clampf(start_km * 1000.0, 0.0, world.length - 10.0)
 	v = 0.0
@@ -798,6 +915,13 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	_race_hold = null
 	lap = 0
 	distance = 0.0
+	ride_coins = RideCoins.new()
+	checkpointed_coins = 0.0
+	coin_route_finished = false
+	coin_route_start = s
+	coin_tier = 1
+	_update_coin_hud()
+	isolated_climb_end = float(wk.get("isolated_climb_end", -1.0))
 	workout_def = wk
 	workout = Workouts.Session.new(wk) if not wk.is_empty() else null
 	_in_climb = null
@@ -901,10 +1025,11 @@ func _begin_riding() -> void:
 func _process(dt: float) -> void:
 	if jr != null:
 		jr.poll()
-	_update_reveal()
+	if state in [State.LOADING, State.RIDE, State.PAUSED, State.SUMMARY] or _warm > 0:
+		_update_reveal()
 	match state:
 		State.MENU:
-			if world != null:
+			if _warm > 0 and world != null:
 				_menu_orbit += dt * 0.04
 				var pose := world.pose_at(s)
 				var p: Vector3 = pose["pos"]
@@ -917,11 +1042,11 @@ func _process(dt: float) -> void:
 					hud.update_ride(dt, ride)
 				else:
 					cam.look_at_from_position(target, p + Vector3.UP * 3.0, Vector3.UP)
-				_stream_left = _stream(40.0 if _warm > 0 else 4.0)
-				_menu_test_input(dt)
-				if args.has("menu-shot") and _load_t > float(args.get("shot-after", "6")):
-					_shot(args["menu-shot"])
-				_load_t += dt
+				_stream_left = _stream(40.0)
+			_menu_test_input(dt)
+			if args.has("menu-shot") and _load_t > float(args.get("shot-after", "6")):
+				_shot(args["menu-shot"])
+			_load_t += dt
 		State.LOADING:
 			if _load_t == 0.0:
 				print("Intro: first frame at %.1f s since launch (dt %.2f s)" % [Time.get_ticks_msec() / 1000.0, dt])
@@ -1045,7 +1170,7 @@ func _near_pending() -> int:
 			n += 1
 	return n
 
-func _stream(budget: float) -> int:
+func _stream(budget: float, riding := false) -> int:
 	var cp := cam.global_position
 	var t0 := Time.get_ticks_usec()
 	cover.update(s)
@@ -1055,6 +1180,8 @@ func _stream(budget: float) -> int:
 	var b := scatter.update(cp, budget)
 	if jr != null:
 		jr.stream(cp, budget * 0.6)       # a journey: the next / previous section round the camera too
+	if riding and a + b == 0 and not args.has("no-prefetch"):
+		scatter.prefetch_route(cp, s, v, isolated_climb_end)
 	var t3 := Time.get_ticks_usec()
 	_fl["cover"] = (t1 - t0) / 1000.0
 	_fl["terrain"] = (t2 - t1) / 1000.0
@@ -1132,17 +1259,25 @@ func _ride(dt: float) -> void:
 		model.v = 0.0
 	v = model.v
 	var cadence := model.cadence
-	s += v * dt
-	distance += v * dt
+	var next_s := s + v * dt
+	if isolated_climb_end >= 0.0:
+		next_s = minf(next_s, isolated_climb_end)
+	if _started and not _waiting:
+		ride_coins.record_motion(world, s, next_s, v, dt)
+		_update_coin_hud()
+	distance += next_s - s
+	s = next_s
 	if jr != null:
 		jr.tick()            # a journey: the next section, the cut (s and world may change here)
-	if s >= world.length:
+	if s >= world.length and isolated_climb_end < 0.0:
 		if world.closed:
 			s -= world.length
 			lap += 1
+			coin_route_finished = coin_route_finished or ride_coins.eligible_distance >= world.length - 1.0
 			hud.toast("Lap %d complete" % lap)
 		else:
 			s = world.length
+			coin_route_finished = jr == null and coin_route_start < 1.0
 			_finish()
 			if args.has("finish-shot"):    # testing: a picture of the summary at the route's end, then quit
 				_finish_shot()
@@ -1197,8 +1332,11 @@ func _ride(dt: float) -> void:
 		"stand": model.pos_target["stand"], "tuck": model.pos_target["tuck"],
 		"drops": model.pos_target["drops"], "climb": model.pos_target["climb"],
 	}, dt)
-	_stream(3.0)
+	_stream(3.0, true)
 	_climb_messages(dt, power)
+	if isolated_climb_end >= 0.0 and s >= isolated_climb_end:
+		_finish()
+		return
 	# Everything the HUD shows goes through the RideState.
 	ride.feed(dt, power, hr, cadence, float(Settings.ftp), Settings.rider_mass)
 	ride.speed = v
@@ -1419,6 +1557,7 @@ func _menu_test_input(dt: float) -> void:
 # ---------------------------------------------------------------------- crash recovery
 ## Put where the ride has got to on disk (checkpoint.gd).
 func _checkpoint() -> void:
+	_save_progression(false)
 	_cp_t = 0.0
 	_journey_save()
 	if not _cp_on or world == null:
@@ -1776,6 +1915,11 @@ func _make_sprite() -> void:
 	sprite.setup(rider, cam, sky, args)
 
 func _on_settings_changed() -> void:
+	if sky == null:
+		return
+	_apply_upscale()
+	if state != State.MENU:
+		_apply_retro()
 	sky.set_style(Settings.world_style == "holo")
 	_sky_time()
 	if sprite != null:
@@ -2037,7 +2181,7 @@ func _apply_retro() -> void:
 	retro.visible = Settings.retro_filter and not args.has("no-retro")
 	var m := (retro.get_child(0) as ColorRect).material as ShaderMaterial
 	m.set_shader_parameter("strength", clampf(float(Settings.retro_strength), 0.0, 1.0))
-	m.set_shader_parameter("pix", float(args.get("pix", "316")))     # HD-2D: the uniform pixel grid (--pix=N lines, 0 off)
+	m.set_shader_parameter("pix", float(args.get("pix", "540")))     # HD-2D: the uniform pixel grid (--pix=N lines, 0 off)
 	m.set_shader_parameter("grain", 0.0)                          # (film grain scaled to the window made a faint grid)
 	# HD-2D: darker corners, a warm picture. R1 review (29 Nov 2026): at 0.24 from the middle out the vignette
 	# shaded each 64 px of wall by 4-8 levels, so every tile colour came out as two (15 colours where the tile has
@@ -2174,6 +2318,9 @@ func _finish() -> void:
 	_ride_unsaved = recorder.samples.size() > 30
 	_checkpoint()   # a crash on the summary, before Save ride, still has the whole ride
 	_ride_stats = recorder.stats(Settings.ftp, distance)
+	_ride_stats["base_coins"] = ride_coins.base_coins
+	_ride_stats["climbing_coins"] = ride_coins.climbing_coins
+	_save_progression(true)
 	summary.show_stats(_ride_stats, rname, _ride_unsaved, workout_def.get("ramp_test", false))
 	var hill := _hill_report()
 	if hill != "":
@@ -2287,6 +2434,7 @@ func _back_to_menu() -> void:
 	if _cp_on:
 		Checkpoint.clear()
 	summary.visible = false
+	_set_menu_view(true)
 	menu.visible = true
 	menu.refresh_worlds()
 	cam.mode = CameraRig.Mode.DRONE

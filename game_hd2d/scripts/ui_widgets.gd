@@ -43,11 +43,11 @@ static func make_theme() -> Theme:
 ## The menus wear the ride screen's look (owner, 8 Dec 2026: "Make the home menu screen and in game menus match"):
 ## dark glass panels with a coloured edge bar, slanted buttons, switches and boxes, all in the ride screen's accent colour
 ## (Settings.hud_accent). Styles that use the accent read it when they are drawn (HudKit.SlantBox.accent_mask).
-const GLASS := Color(0.035, 0.042, 0.065, 0.80)       # page panels
-const GLASS_BTN := Color(0.07, 0.085, 0.115, 0.90)    # buttons, choices
-const GLASS_HOV := Color(0.12, 0.14, 0.18, 0.96)
-const GLASS_INSET := Color(0.015, 0.02, 0.035, 0.78)  # text boxes, lists, bar tracks
-const HAIRLINE := Color(1, 1, 1, 0.12)
+const GLASS := Color(0.08, 0.13, 0.20, 0.90)          # Grand Tour navy page panels
+const GLASS_BTN := Color(0.11, 0.17, 0.26, 0.94)      # buttons, choices
+const GLASS_HOV := Color(0.17, 0.26, 0.37, 0.98)
+const GLASS_INSET := Color(0.06, 0.10, 0.16, 0.88)    # text boxes, lists, bar tracks
+const HAIRLINE := Color(0.42, 0.53, 0.65, 0.55)
 const STRIPE_BLUE := Color("2b6bff")                  # third colour of the TV stripe (HudKit.BLUE)
 
 static func accent() -> Color:
@@ -62,32 +62,35 @@ static func slant_box(fill: Color, ml := 14.0, mt := 8.0, mr := 14.0, mb := 8.0,
 	sb.margins(ml, mt, mr, mb)
 	return sb
 
-## The page panel: straight dark glass with the accent bar down its left edge (the ride panels' edge bar).
+## The page panel: straight deep navy glass with a warm gold accent bar down its left edge.
 static func panel_box(ml := 26.0, mt := 18.0, mr := 22.0, mb := 18.0) -> HudKit.SlantBox:
 	var sb := slant_box(GLASS, ml, mt, mr, mb, 0.0)
-	sb.edge = Color(1, 1, 1, 1)
-	sb.edge_w = 5.0
-	sb.accent_mask = 2
-	sb.shadow = 8.0
+	sb.edge = Color("f7b538")
+	sb.edge_w = 4.0
+	sb.accent_mask = 0
+	sb.line = Color(0.44, 0.55, 0.67, 0.65)
+	sb.line_w = 1.5
+	sb.shadow = 10.0
 	return sb
 
-## Button looks: normal, hover (lighter, accent underline), pressed (accent), disabled, focus (accent outline).
+## Button looks: normal, hover (lighter navy, gold underline), pressed (gold), disabled, focus (gold outline).
 static func button_boxes(ml := 16.0, mt := 8.0, mr := 16.0, mb := 8.0) -> Dictionary:
-	var n := slant_box(GLASS_BTN, ml, mt, mr, mb)
+	var n := slant_box(GLASS_BTN, ml, mt, mr, mb, 4.0)
+	n.line = Color(0.42, 0.53, 0.65, 0.65)
 	var h := n.copy()
 	h.fill = GLASS_HOV
-	h.line = Color(1, 1, 1, 0.22)
-	h.bottom = Color(1, 1, 1, 1)
+	h.line = Color("ffd66b")
+	h.bottom = Color("f7b538")
 	h.bottom_w = 3.0
-	h.accent_mask = 4
+	h.accent_mask = 0
 	var p := n.copy()
-	p.fill = Color(1, 1, 1, 0.96)
-	p.line = Color(1, 1, 1, 0.30)
-	p.accent_mask = 1
+	p.fill = Color("c9851e")
+	p.line = Color("ffd66b")
+	p.accent_mask = 0
 	var d := n.copy()
-	d.fill = Color(0.04, 0.045, 0.06, 0.45)
-	d.line = Color(1, 1, 1, 0.06)
-	return {"normal": n, "hover": h, "pressed": p, "disabled": d, "focus": focus_ring()}
+	d.fill = Color(0.07, 0.10, 0.15, 0.55)
+	d.line = Color(0.4, 0.5, 0.6, 0.22)
+	return {"normal": n, "hover": h, "pressed": p, "disabled": d, "focus": focus_ring(4.0)}
 
 ## Where a game controller / the keyboard is (9 Dec 2026): a bold white slanted outline just outside the control,
 ## drawn only while HudKit.show_focus (a mouse click hides it again).
@@ -250,20 +253,20 @@ static func ink_label(text: String, size := 18, color := INK, align := HORIZONTA
 	return label(text, size, color, align)
 
 
-## The main call to action (QUICK RIDE, SAVE RIDE, BUILD & RIDE): a slanted bar in the accent colour, white text,
-## lighter with a white underline on hover.
+## The main call to action (START RIDE, SAVE RIDE, BUILD & RIDE): Grand Tour warm gold bar.
 static func style_primary_button(b: Button) -> void:
 	b.add_theme_font_override("font", HudKit.num())
-	var sb := slant_box(Color(1, 1, 1, 1), 18.0, 6.0, 18.0, 6.0)
-	sb.line = Color(1, 1, 1, 0.30)
-	sb.accent_mask = 1
-	sb.shadow = 6.0
+	var sb := slant_box(Color("cc861c"), 18.0, 6.0, 18.0, 6.0, 4.0)
+	sb.line = Color("ffd66b")
+	sb.line_w = 2.0
+	sb.accent_mask = 0
+	sb.shadow = 8.0
 	var hv := sb.copy()
-	hv.fill = Color(1, 1, 1, 0.82)
+	hv.fill = Color("e59e2c")
 	hv.bottom = Color.WHITE
-	hv.bottom_w = 4.0
-	hv.line = Color(1, 1, 1, 0.65)
-	var dis := slant_box(Color(0.25, 0.26, 0.28, 0.55), 18.0, 6.0, 18.0, 6.0)
+	hv.bottom_w = 3.0
+	hv.line = Color.WHITE
+	var dis := slant_box(Color(0.20, 0.24, 0.30, 0.55), 18.0, 6.0, 18.0, 6.0, 4.0)
 	b.add_theme_stylebox_override("normal", sb)
 	b.add_theme_stylebox_override("hover", hv)
 	b.add_theme_stylebox_override("pressed", hv)
@@ -271,9 +274,9 @@ static func style_primary_button(b: Button) -> void:
 	b.add_theme_stylebox_override("focus", button_boxes()["focus"])
 	b.add_theme_stylebox_override("disabled", dis)
 	for cname in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-		b.add_theme_color_override(cname, Color.WHITE)
+		b.add_theme_color_override(cname, Color("101822"))
 	b.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
-	b.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.25))
+	b.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.15))
 	b.add_theme_constant_override("shadow_offset_y", 1)
 
 ## Anchor a control at (ax, ay) of its parent with a pixel offset/size; centred controls grow both ways.
@@ -376,6 +379,14 @@ class MiniMap extends Control:
 	var _sat_rect := Rect2()   # world x/z area covered by the image
 	var _sat_credit := ""
 
+	## A browser preview has raw route points, before the riding line is calculated.
+	func show_start(w: WorldData) -> void:
+		set_world(w)
+		pos = Vector3(w.route[0], w.route[1], w.route[2])
+		var next := WorldData.ROUTE_STRIDE
+		heading = Vector3(w.route[next] - pos.x, 0, w.route[next + 2] - pos.z).normalized()
+		queue_redraw()
+
 	func set_world(w: WorldData) -> void:
 		world = w
 		_pts.clear()
@@ -400,12 +411,16 @@ class MiniMap extends Control:
 			return
 		if sat_cache.has(w.dir):
 			_sat = sat_cache[w.dir]
+		elif w.has_meta("minimap_satellite"):
+			_sat = w.get_meta("minimap_satellite")
 		else:
 			var img := Image.new()
 			if img.load_jpg_from_buffer(FileAccess.get_file_as_bytes(w.dir.path_join(str(m.get("file", "satellite.jpg"))))) != OK:
 				return
 			img.generate_mipmaps()
 			_sat = ImageTexture.create_from_image(img)
+			# The route picker, ride setup and title share the selected route's texture.
+			w.set_meta("minimap_satellite", _sat)
 		var x0: float = m["x0"]
 		var z0: float = m["z0"]
 		var x1: float = m["x1"]
@@ -415,8 +430,8 @@ class MiniMap extends Control:
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS  # smooth when shrunk to minimap size
 
 	func _map(p: Vector2) -> Vector2:
-		var pad := 14.0
-		var sc := minf((size.x - pad * 2) / maxf(_bounds.size.x, 1.0), (size.y - pad * 2) / maxf(_bounds.size.y, 1.0))
+		var pad := minf(14.0, minf(size.x, size.y) * 0.25)
+		var sc := minf(maxf(size.x - pad * 2.0, 1.0) / maxf(_bounds.size.x, 1.0), maxf(size.y - pad * 2.0, 1.0) / maxf(_bounds.size.y, 1.0))
 		var off := (size - _bounds.size * sc) * 0.5
 		return off + (p - _bounds.position) * sc
 

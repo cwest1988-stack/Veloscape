@@ -68,7 +68,12 @@ void vertex() {
 	float forest = textureLod(weights_a, v_uv, 0.0).r;
 	v_canopy = canopy * smoothstep(0.3, 0.75, forest);
 	h += v_canopy * 13.0;
-	if (has_ceiling) {
+	if (has_ceiling && ceil_k == 0) {
+		// A prefiltered value per grid vertex, including duplicate skirt vertices.
+		ivec2 size_px = textureSize(ceiling_tex, 0);
+		ivec2 coord = ivec2(round(VERTEX.xz / chunk_size * vec2(size_px - ivec2(1))));
+		h = min(h, texelFetch(ceiling_tex, coord, 0).r);
+	} else if (has_ceiling) {
 		// Keep roads clear at every LOD: this vertex takes the lowest ceiling within +-ceil_k
 		// texels. A triangle covering any road point then has all three corners below that
 		// point's road, so the terrain between them can't rise through the road (or a forest

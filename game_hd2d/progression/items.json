@@ -1,0 +1,138 @@
+[
+  {
+    "id": "amber",
+    "appearance_id": "orange",
+    "setting": "jersey_color",
+    "stats": {
+      "type": "jersey",
+      "aero": 1,
+      "weight": 0.5,
+      "handling": 1
+    },
+    "sprite_path": "",
+    "price": 15,
+    "brand": "Clothing",
+    "slot": "jersey",
+    "name": "Orange Jersey",
+    "unlock_condition": ""
+  },
+  {
+    "id": "blue",
+    "appearance_id": "blue",
+    "setting": "helmet_color",
+    "stats": {
+      "type": "helmet",
+      "aero": 1,
+      "weight": 0.5,
+      "handling": 1
+    },
+    "sprite_path": "",
+    "price": 20,
+    "brand": "Clothing",
+    "slot": "helmet",
+    "name": "Blue Helmet",
+    "unlock_condition": ""
+  },
+  {
+    "id": "deep",
+    "appearance_id": "65",
+    "setting": "wheel_depth",
+    "stats": {
+      "type": "wheels",
+      "aero": 1,
+      "weight": 0.5,
+      "handling": 1
+    },
+    "sprite_path": "",
+    "price": 80,
+    "brand": "Wheels & Accessories",
+    "slot": "wheels",
+    "name": "65 mm Wheelset",
+    "unlock_condition": ""
+  },
+  {
+    "id": "mid",
+    "appearance_id": "50",
+    "setting": "wheel_depth",
+    "stats": {
+      "type": "wheels",
+      "aero": 1,
+      "weight": 0.5,
+      "handling": 1
+    },
+    "sprite_path": "",
+    "price": 30,
+    "brand": "Wheels & Accessories",
+    "slot": "wheels",
+    "name": "50 mm Wheelset",
+    "unlock_condition": ""
+  },
+  {
+    "sprite_path": "",
+    "setting": "shorts_color",
+    "stats": {
+      "weight": 0,
+      "type": "shorts",
+      "aero": 1,
+      "handling": 1
+    },
+    "name": "Navy Bib Shorts",
+    "id": "navy_shorts",
+    "unlock_condition": "",
+    "price": 14,
+    "appearance_id": "navy",
+    "brand": "Clothing",
+    "slot": "shorts"
+  },
+  {
+    "sprite_path": "",
+    "setting": "shoe_color",
+    "stats": {
+      "weight": 0,
+      "type": "shoes",
+      "aero": 1,
+      "handling": 1
+    },
+    "name": "Black Cycling Shoes",
+    "id": "black_shoes",
+    "unlock_condition": "",
+    "price": 18,
+    "appearance_id": "black",
+    "brand": "Clothing",
+    "slot": "shoes"
+  },
+  {
+    "sprite_path": "",
+    "setting": "glasses",
+    "stats": {
+      "weight": 0,
+      "type": "glasses",
+      "aero": 1,
+      "handling": 1
+    },
+    "name": "Clear Glasses",
+    "id": "clear_glasses",
+    "unlock_condition": "",
+    "price": 12,
+    "appearance_id": "clear",
+    "brand": "Clothing",
+    "slot": "glasses"
+  },
+  {
+    "sprite_path": "",
+    "setting": "tyre_wall",
+    "stats": {
+      "weight": 0,
+      "type": "tyres",
+      "aero": 1,
+      "handling": 1
+    },
+    "name": "Tan-wall Tyres",
+    "id": "tan_tyres",
+    "unlock_condition": "",
+    "price": 22,
+    "appearance_id": "tan",
+    "brand": "Wheels & Accessories",
+    "slot": "tyres"
+  }
+]

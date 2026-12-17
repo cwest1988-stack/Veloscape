@@ -9,7 +9,7 @@ var world: WorldData
 var preset: Dictionary
 var base_material: ShaderMaterial
 var chunks := {}             # Vector2i -> Dictionary
-var meshes := {}             # subdivisions -> ArrayMesh
+var meshes := {}             # subdivisions and patch coordinates -> ArrayMesh
 var scatter_far := 1500.0
 # Only a corridor along the route is drawn: chunks within ROUTE_REACH of it (the fog, which thickens
 # towards the view distance, hides the edge).
@@ -50,7 +50,58 @@ func _route_chunks(reach: float) -> Dictionary:
 		s += step
 	return out
 
+# Cache the minimum road ceiling once per mesh vertex. The camera and
+# sun cascades use the original shader until the worker finishes.
+var _ceiling_jobs: Array = []
+# Experimental: the warm moving benchmark on Arc showed no consistent FPS gain.
+var _cache_ceilings := not OS.has_feature("web") and OS.get_cmdline_user_args().has("--ceiling-cache")
+
+static func _filter_ceiling(data: PackedFloat32Array, n: int, sub: int, out: Dictionary) -> void:
+	var k := (n - 1) / sub
+	var side := sub + 1
+	var rows := PackedFloat32Array()
+	rows.resize(n * side)
+	for y in n:
+		var row := y * n
+		for x in side:
+			var v := 1.0e9
+			for i in range(row + maxi(0, x * k - k), row + mini(n, x * k + k + 1)):
+				v = minf(v, data[i])
+			rows[y * side + x] = v
+	var result := PackedFloat32Array()
+	result.resize(side * side)
+	for y in side:
+		var start := maxi(0, y * k - k) * side
+		var end := mini(n, y * k + k + 1) * side
+		for x in side:
+			var v := 1.0e9
+			for i in range(start + x, end + x, side):
+				v = minf(v, rows[i])
+			result[y * side + x] = v
+	out["pixels"] = result
+
+func _collect_ceilings(drain := false) -> void:
+	for i in range(_ceiling_jobs.size() - 1, -1, -1):
+		var job: Dictionary = _ceiling_jobs[i]
+		if not drain and not WorkerThreadPool.is_task_completed(job.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_ceiling_jobs.remove_at(i)
+		var c = chunks.get(job.ij)
+		if drain or c == null or c.mat != job.mat or c.sub != job.sub:
+			continue
+		var side: int = job.sub + 1
+		var img := Image.create_from_data(side, side, false, Image.FORMAT_RF, job.out.pixels.to_byte_array())
+		job.mat.set_shader_parameter("ceiling_tex", ImageTexture.create_from_image(img))
+		job.mat.set_shader_parameter("ceil_k", 0)
+		# Limit uploads when several background tasks complete together.
+		break
+
+func _exit_tree() -> void:
+	_collect_ceilings(true)
+
 func clear() -> void:
+	_collect_ceilings(true)
 	for ij in chunks:
 		chunks[ij]["mi"].queue_free()
 		if world != null:
@@ -58,8 +109,7 @@ func clear() -> void:
 	chunks.clear()
 
 ## Desired subdivision count for a chunk at distance d (m).
-func _desired(ij: Vector2i, d: float) -> Dictionary:
-	var lod: float = Settings.lod_for("terrain", preset)
+func _desired(ij: Vector2i, d: float, lod: float) -> Dictionary:
 	var hi := world.tile_exists(ij) and d < 2200.0 * lod
 	var sub := 16
 	if hi:
@@ -75,8 +125,12 @@ func _desired(ij: Vector2i, d: float) -> Dictionary:
 
 func update(cam: Vector3, budget_ms: float) -> int:
 	var t0 := Time.get_ticks_usec()
+	if not _ceiling_jobs.is_empty():
+		_collect_ceilings()
 	var ts := world.tile_size
 	var view: float = preset["view"]
+	# Resolve command-line overrides once per update, outside the tile loop.
+	var lod := Settings.lod_for("terrain", preset)
 	var ci := int(floor(cam.x / ts))
 	var cj := int(floor(cam.z / ts))
 	var r := int(ceil(view / ts)) + 1
@@ -93,7 +147,7 @@ func update(cam: Vector3, budget_ms: float) -> int:
 			if d > view:
 				continue
 			wanted[ij] = true
-			var want := _desired(ij, d)
+			var want := _desired(ij, d, lod)
 			var c = chunks.get(ij)
 			if c == null or c["sub"] != want["sub"] or c["hi"] != want["hi"]:
 				todo.append([d, ij, want])
@@ -169,8 +223,11 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 		elif world.base_c_img != null:
 			cimg = world.base_region(world.base_c_img, ij)
 		# Testing: --no-road-ceiling turns the LOD clamp off (to compare before/after).
-		mat.set_shader_parameter("has_ceiling", cimg != null and not ("--no-road-ceiling" in OS.get_cmdline_user_args()))
-		if cimg != null:
+		if "--no-road-ceiling" in OS.get_cmdline_user_args():
+			cimg = null
+		mat.set_shader_parameter("has_ceiling", cimg != null)
+		c["ceiling"] = cimg if _cache_ceilings else null
+		if cimg != null and not _cache_ceilings:
 			mat.set_shader_parameter("ceiling_tex", ImageTexture.create_from_image(cimg))
 		c["n"] = n
 		wa.generate_mipmaps()
@@ -199,7 +256,40 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 	# so no triangle can rise through a road it spans.
 	var tn: int = c.get("n", world.hi_n)
 	mat2.set_shader_parameter("ceil_k", maxi(1, int(round(float(tn - 1) / float(want["sub"])))))
-	mi.mesh = _grid_mesh(want["sub"])
+	if c.ceiling != null:
+		mat2.set_shader_parameter("ceiling_tex", ImageTexture.create_from_image(c.ceiling))
+		# Only aligned grids have an integer texel stride. Keep the general
+		# shader for all other grids and single-threaded web exports.
+		var sub: int = want["sub"]
+		if (tn - 1) % sub == 0 and c.ceiling.get_format() == Image.FORMAT_RF:
+			var out := {}
+			var data: PackedFloat32Array = c.ceiling.get_data().to_float32_array()
+			var task := WorkerThreadPool.add_task(_filter_ceiling.bind(data, tn, sub, out), false, "Road ceiling")
+			_ceiling_jobs.append({"task": task, "ij": ij, "sub": sub, "mat": mat2, "out": out})
+	_set_grid(mi, want["sub"])
+
+# Keep the tile origin and shader coordinates identical. Split dense grids
+# only, so the camera and each shadow cascade can reject whole patches.
+func _set_grid(mi: MeshInstance3D, sub: int) -> void:
+	var parts := 4 if sub >= 256 else (2 if sub >= 128 else 1)
+	var bounds := mi.custom_aabb
+	var width := world.tile_size / parts
+	# The original instance owns the full height bounds and the shared material.
+	mi.mesh = _grid_mesh(sub) if parts == 1 else null
+	while mi.get_child_count() > (parts * parts if parts > 1 else 0):
+		mi.get_child(-1).free()
+	if parts == 1:
+		return
+	for z in parts:
+		for x in parts:
+			var index := z * parts + x
+			if index == mi.get_child_count():
+				mi.add_child(MeshInstance3D.new())
+			var patch := mi.get_child(index) as MeshInstance3D
+			patch.material_override = mi.material_override
+			patch.mesh = _grid_mesh(sub, parts, x, z)
+			patch.custom_aabb = AABB(Vector3(x * width, bounds.position.y, z * width),
+				Vector3(width, bounds.size.y, width))
 
 func set_canopy_for_distance(cam: Vector3) -> void:
 	for ij in chunks:
@@ -208,18 +298,20 @@ func set_canopy_for_distance(cam: Vector3) -> void:
 		c["mat"].set_shader_parameter("canopy", 0.0 if (c["hi"] and d < scatter_far) else 1.0)
 
 ## Flat grid over [0, size]^2 with downward skirts (UV2.x = 1) to hide LOD cracks.
-func _grid_mesh(sub: int) -> ArrayMesh:
-	if meshes.has(sub):
-		return meshes[sub]
+func _grid_mesh(resolution: int, parts := 1, column := 0, row := 0) -> ArrayMesh:
+	var key := Vector4i(resolution, parts, column, row)
+	if meshes.has(key):
+		return meshes[key]
+	var sub := resolution / parts
 	var size := world.tile_size
 	var verts := PackedVector3Array()
 	var uv2 := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var n := sub + 1
-	var step := size / sub
+	var step := size / resolution
 	for z in n:
 		for x in n:
-			verts.append(Vector3(x * step, 0, z * step))
+			verts.append(Vector3((column * sub + x) * step, 0, (row * sub + z) * step))
 			uv2.append(Vector2.ZERO)
 	for z in sub:
 		for x in sub:
@@ -236,7 +328,11 @@ func _grid_mesh(sub: int) -> ArrayMesh:
 		range(sub, n * n, n), # right col
 	]
 	var flips := [true, false, false, true]
+	# Internal patch boundaries share the same vertices and need no skirts.
+	var outer := [row == 0, row == parts - 1, column == 0, column == parts - 1]
 	for e in 4:
+		if not outer[e]:
+			continue
 		var ring: Array = edges[e]
 		var base := verts.size()
 		for k in ring:
@@ -262,5 +358,5 @@ func _grid_mesh(sub: int) -> ArrayMesh:
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	meshes[sub] = mesh
+	meshes[key] = mesh
 	return mesh

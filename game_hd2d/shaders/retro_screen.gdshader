@@ -143,17 +143,19 @@ void fragment() {
 	if (paint_radius > 0.0) {
 		c = kuwahara(uv, px, paint_radius * scale1080);
 	} else {
-		// A hint of colour fringing: red and blue sampled a fraction of a pixel apart, more at the edges.
-		float off = fringe_px * k * (0.4 + edge) * px.x * scale1080;
-#ifdef LOW_POWER
-		c = textureLod(screen_tex, uv, 0.0).rgb;
-#else
-		c.r = texture(screen_tex, uv + vec2(off, 0.0)).r;
-		c.g = texture(screen_tex, uv).g;
-		c.b = texture(screen_tex, uv - vec2(off, 0.0)).b;
-#endif
 		if (pix > 0.0) {
+			// The grid supplies the entire colour, so skip the unfiltered screen reads.
 			c = pix_at(uv, px);
+		} else {
+			// A hint of colour fringing: red and blue sampled a fraction of a pixel apart, more at the edges.
+			float off = fringe_px * k * (0.4 + edge) * px.x * scale1080;
+#ifdef LOW_POWER
+			c = textureLod(screen_tex, uv, 0.0).rgb;
+#else
+			c.r = texture(screen_tex, uv + vec2(off, 0.0)).r;
+			c.g = texture(screen_tex, uv).g;
+			c.b = texture(screen_tex, uv - vec2(off, 0.0)).b;
+#endif
 		}
 		if (tilt > 0.0) {
 			float dy = uv.y - tilt_y;
@@ -176,15 +178,19 @@ void fragment() {
 	if (posterize > 0.0) {
 		c = floor(c * posterize + 0.5) / posterize;
 	}
-	// Scanlines: a soft cosine across each line, so it never aliases into bands.
-	float y = uv.y * lines;
-	float sl = 1.0 - scan * k * (0.5 + 0.5 * cos(y * 6.2831853));
-	c *= sl;
-	// Film grain: changes 24 times a second, strongest in the mid-tones (as on a CRT / video).
-	float t = floor(TIME * 24.0);
-	float n = hash(floor(FRAGCOORD.xy / 1.5) + vec2(t * 17.0, t * 31.0)) - 0.5;
-	float l = dot(c, vec3(0.299, 0.587, 0.114));
-	c += n * grain * k * (0.35 + 0.65 * (1.0 - abs(l * 2.0 - 1.0)));
+	if (scan != 0.0) {
+		// Scanlines: a soft cosine across each line, so it never aliases into bands.
+		float y = uv.y * lines;
+		float sl = 1.0 - scan * k * (0.5 + 0.5 * cos(y * 6.2831853));
+		c *= sl;
+	}
+	if (grain != 0.0) {
+		// Film grain: changes 24 times a second, strongest in the mid-tones (as on a CRT / video).
+		float t = floor(TIME * 24.0);
+		float n = hash(floor(FRAGCOORD.xy / 1.5) + vec2(t * 17.0, t * 31.0)) - 0.5;
+		float l = dot(c, vec3(0.299, 0.587, 0.114));
+		c += n * grain * k * (0.35 + 0.65 * (1.0 - abs(l * 2.0 - 1.0)));
+	}
 	// Gentle vignette.
 	c *= 1.0 - vignette * k * smoothstep(vignette_from, 0.95, edge);
 		if (pix > 0.0) {
