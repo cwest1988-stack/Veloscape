@@ -1,0 +1,16 @@
+{
+ "kind": "church",
+ "family": "parish_church",
+ "name": "village_church",
+ "landmark": true,
+ "width": 22.0,
+ "depth": 19.0,
+ "height": 14.35,
+ "units": 1,
+ "front": 0.3,
+ "doors": [
+  0.2
+ ],
+ "triangles": 2656,
+ "source": "tools/blender/village_church.py --house"
+}

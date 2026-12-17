@@ -1,0 +1,7 @@
+{
+ "name": "veg_hawthorn_bush",
+ "slot": "bush",
+ "triangles": 208,
+ "far_triangles": 48,
+ "source": "tools/blender/vegetation_kit.py"
+}

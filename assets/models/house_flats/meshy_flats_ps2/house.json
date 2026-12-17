@@ -1,0 +1,15 @@
+{
+ "kind": "flats",
+ "name": "flats_ps2",
+ "units": 1,
+ "width": 22.79,
+ "depth": 22.92,
+ "height": 11.73,
+ "garden": 9.4,
+ "scale": 24.0,
+ "triangles": 10528,
+ "far_triangles": 3501,
+ "method": "as it was",
+ "source": "flats_ps2.glb",
+ "source_triangles": 10528
+}

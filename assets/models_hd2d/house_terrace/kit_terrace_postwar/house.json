@@ -1,0 +1,50 @@
+{
+ "kind": "terrace",
+ "family": "postwar",
+ "role": "mid",
+ "width": 5.4,
+ "depth": 8.35,
+ "height": 8.359,
+ "doors": [
+  0.8499999999999996
+ ],
+ "front": 3.2,
+ "units": 1,
+ "name": "kit_terrace_postwar",
+ "kit": true,
+ "triangles": 756,
+ "far_triangles": 72,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   2,
+   3
+  ],
+  "roofs": [
+   1,
+   3
+  ],
+  "second": [
+   8,
+   9,
+   11,
+   4
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

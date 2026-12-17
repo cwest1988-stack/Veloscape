@@ -1,0 +1,28 @@
+{
+ "_about": "The pixel man (assets/models/rider/pixel_cyclist_m): piece ids for the crisp pass (1 jersey, 2 shorts, 3 socks, 4 shoes, 5 helmet, 6 skin, 7 gloves, 8 glasses). textured: rider.gd draws his own texture in the crisp pass (a Garage colour that is not Standard tints it by brightness); no drawn face, clean helmet dome or added glasses. No detail rules: the texture has the trims.",
+ "textured": true,
+ "ids": {
+  "Jersey": 1,
+  "BibShorts": 2,
+  "Socks": 3,
+  "Shoes": 4,
+  "Helmet": 5,
+  "Body": 6,
+  "Gloves": 7,
+  "Glasses": 8,
+  "Sole": 11,
+  "Straps": 10
+ },
+ "_about_plain": "plain (owner, 5 Dec 2026: 'make jersey and shorts plain, not patterns/stripes'): piece id -> the pixel man's Standard colour; rider.gd draws those pieces in the flat kit colour, the texture's pattern ignored (the game's own blue jersey colour, black shorts).",
+ "plain": {
+  "1": "#1A4DBF",
+  "2": "#161618",
+  "3": "#EEEEF0",
+  "4": "#EEEEF0",
+  "11": "#141418",
+  "10": "#17181D",
+  "5": "#F0EEF3"
+ },
+ "clean_helmet": false,
+ "_about_tidy": "kit tidy (owner, 6 Dec 2026: 'tidying up the kit, nice clean lines ... socks and shoes ... helmet', 'female pixel neck is wild'): the glb's jersey hem, shorts' leg ends, sock tops and sock / shoe line re-cut straight (scratchpad kit/tidy.py), a Sole piece (11, plain dark), socks and shoes plain white (3, 4), the neck plain skin; clean_helmet: the helmet drawn as Clive's clean shell (rider.gd _helmet_fit)."
+}

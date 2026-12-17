@@ -1,0 +1,50 @@
+{
+ "kind": "bungalow",
+ "family": "1930s",
+ "role": "single",
+ "width": 10.4,
+ "depth": 10.1,
+ "height": 6.972,
+ "doors": [
+  0.0
+ ],
+ "front": 6.0,
+ "units": 1,
+ "garage": true,
+ "name": "kit_bungalow_hip",
+ "kit": true,
+ "triangles": 888,
+ "far_triangles": 116,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   1,
+   2
+  ],
+  "roofs": [
+   0,
+   1
+  ],
+  "second": [
+   3,
+   5,
+   4
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

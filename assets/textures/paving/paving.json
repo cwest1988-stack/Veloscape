@@ -1,0 +1,52 @@
+{
+ "layers": [
+  {
+   "name": "tarmac",
+   "tile": 1.25,
+   "kerb": false,
+   "source": "Asphalt023S"
+  },
+  {
+   "name": "flags_grey",
+   "tile": 2.25,
+   "kerb": false,
+   "source": "PavingStones112"
+  },
+  {
+   "name": "flags_pale",
+   "tile": 2.4,
+   "kerb": false,
+   "source": "PavingStones029"
+  },
+  {
+   "name": "block_red",
+   "tile": 1.75,
+   "kerb": false,
+   "source": "PavingStones118"
+  },
+  {
+   "name": "block_brown",
+   "tile": 1.5,
+   "kerb": false,
+   "source": "PavingStones085"
+  },
+  {
+   "name": "stone",
+   "tile": 2.6,
+   "kerb": false,
+   "source": "PavingStones077"
+  },
+  {
+   "name": "kerb_concrete",
+   "tile": 1.1,
+   "kerb": true,
+   "source": "Concrete049"
+  },
+  {
+   "name": "kerb_granite",
+   "tile": 0.6,
+   "kerb": true,
+   "source": "Concrete049"
+  }
+ ]
+}

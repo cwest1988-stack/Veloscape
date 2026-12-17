@@ -1,0 +1,11 @@
+{
+ "name": "rt_ash_a",
+ "species": "ash",
+ "slot": "tree_broad",
+ "height": 23.63,
+ "spread": 18.39,
+ "triangles": 11130,
+ "far_triangles": 706,
+ "cards": 2350,
+ "source": "tools/blender/tree_kit.py"
+}

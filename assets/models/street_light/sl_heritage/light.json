@@ -1,0 +1,17 @@
+{
+ "style": "heritage",
+ "areas": [
+  "village"
+ ],
+ "name": "sl_heritage",
+ "height": 4.54,
+ "reach": 0.17,
+ "arm": [
+  1.0,
+  0.0,
+  0.0
+ ],
+ "triangles": 724,
+ "far_triangles": 144,
+ "source": "tools/blender/street_lights.py"
+}

@@ -1,0 +1,3382 @@
+{
+ "ppm": 32,
+ "made_by": "tools/make_house_pixel_art.py",
+ "orientation": "Base PNGs and idx/ are UPRIGHT as seen on the wall or roof: the bottom image row is texel row 0 (z = 0 at the wall foot; course 0 at the eaves). shift/<tile>.png holds the five shift layers stacked top to bottom in the order of 'shifts', each layer in SAMPLING ORDER: image row 0 = texel row 0, so v = rows_up / height. Columns run left to right as seen from outside in every file.",
+ "shifts": [
+  -3,
+  -2,
+  -1,
+  0,
+  1
+ ],
+ "layer_formula": "layer = (tile_index * variants + variant) * 5 + (shift + 3); tile_index = position in 'tiles'; arrays without variants have variants = 1",
+ "arrays": {
+  "walls": {
+   "size": [
+    192,
+    96
+   ],
+   "metres": [
+    6.0,
+    3.0
+   ],
+   "variants": 3,
+   "tiles": [
+    "wall_0",
+    "wall_1",
+    "wall_2",
+    "wall_3",
+    "wall_4",
+    "wall_5",
+    "wall_6",
+    "wall_7",
+    "wall_8",
+    "wall_9"
+   ],
+   "palette_row": {
+    "wall_0": 0,
+    "wall_1": 1,
+    "wall_2": 2,
+    "wall_3": 3,
+    "wall_4": 4,
+    "wall_5": 5,
+    "wall_6": 6,
+    "wall_7": 7,
+    "wall_8": 8,
+    "wall_9": 9
+   },
+   "files": [
+    "wall_0_v0.png",
+    "wall_0_v1.png",
+    "wall_0_v2.png",
+    "wall_1_v0.png",
+    "wall_1_v1.png",
+    "wall_1_v2.png",
+    "wall_2_v0.png",
+    "wall_2_v1.png",
+    "wall_2_v2.png",
+    "wall_3_v0.png",
+    "wall_3_v1.png",
+    "wall_3_v2.png",
+    "wall_4_v0.png",
+    "wall_4_v1.png",
+    "wall_4_v2.png",
+    "wall_5_v0.png",
+    "wall_5_v1.png",
+    "wall_5_v2.png",
+    "wall_6_v0.png",
+    "wall_6_v1.png",
+    "wall_6_v2.png",
+    "wall_7_v0.png",
+    "wall_7_v1.png",
+    "wall_7_v2.png",
+    "wall_8_v0.png",
+    "wall_8_v1.png",
+    "wall_8_v2.png",
+    "wall_9_v0.png",
+    "wall_9_v1.png",
+    "wall_9_v2.png"
+   ],
+   "layers": 150
+  },
+  "roofs": {
+   "size": [
+    180,
+    80
+   ],
+   "metres": [
+    5.625,
+    2.5
+   ],
+   "variants": 3,
+   "tiles": [
+    "roof_0",
+    "roof_1",
+    "roof_2",
+    "roof_3",
+    "roof_4",
+    "roof_4b",
+    "roof_4c"
+   ],
+   "palette_row": {
+    "roof_0": 10,
+    "roof_1": 11,
+    "roof_2": 12,
+    "roof_3": 13,
+    "roof_4": 14,
+    "roof_4b": 14,
+    "roof_4c": 14
+   },
+   "files": [
+    "roof_0_v0.png",
+    "roof_0_v1.png",
+    "roof_0_v2.png",
+    "roof_1_v0.png",
+    "roof_1_v1.png",
+    "roof_1_v2.png",
+    "roof_2_v0.png",
+    "roof_2_v1.png",
+    "roof_2_v2.png",
+    "roof_3_v0.png",
+    "roof_3_v1.png",
+    "roof_3_v2.png",
+    "roof_4_v0.png",
+    "roof_4_v1.png",
+    "roof_4_v2.png",
+    "roof_4b_v0.png",
+    "roof_4b_v1.png",
+    "roof_4b_v2.png",
+    "roof_4c_v0.png",
+    "roof_4c_v1.png",
+    "roof_4c_v2.png"
+   ],
+   "layers": 105
+  },
+  "hang": {
+   "size": [
+    180,
+    80
+   ],
+   "metres": [
+    5.625,
+    2.5
+   ],
+   "variants": 3,
+   "tiles": [
+    "hang_0",
+    "hang_1",
+    "hang_2",
+    "hang_3"
+   ],
+   "palette_row": {
+    "hang_0": 10,
+    "hang_1": 11,
+    "hang_2": 12,
+    "hang_3": 13
+   },
+   "files": [
+    "hang_0_v0.png",
+    "hang_0_v1.png",
+    "hang_0_v2.png",
+    "hang_1_v0.png",
+    "hang_1_v1.png",
+    "hang_1_v2.png",
+    "hang_2_v0.png",
+    "hang_2_v1.png",
+    "hang_2_v2.png",
+    "hang_3_v0.png",
+    "hang_3_v1.png",
+    "hang_3_v2.png"
+   ],
+   "layers": 60
+  },
+  "plinth": {
+   "size": [
+    192,
+    96
+   ],
+   "metres": [
+    6.0,
+    3.0
+   ],
+   "variants": 1,
+   "tiles": [
+    "plinth_0",
+    "plinth_1"
+   ],
+   "palette_row": {
+    "plinth_0": 36,
+    "plinth_1": 7
+   },
+   "files": [
+    "plinth_0.png",
+    "plinth_1.png"
+   ],
+   "layers": 10
+  },
+  "soldier": {
+   "size": [
+    24,
+    7
+   ],
+   "metres": [
+    0.75,
+    0.21875
+   ],
+   "variants": 1,
+   "tiles": [
+    "soldier_0",
+    "soldier_1",
+    "soldier_2"
+   ],
+   "palette_row": {
+    "soldier_0": 0,
+    "soldier_1": 1,
+    "soldier_2": 2
+   },
+   "files": [
+    "soldier_0.png",
+    "soldier_1.png",
+    "soldier_2.png"
+   ],
+   "layers": 15
+  },
+  "ridge": {
+   "size": [
+    192,
+    6
+   ],
+   "metres": [
+    6.0,
+    0.1875
+   ],
+   "variants": 1,
+   "tiles": [
+    "ridge_0",
+    "ridge_1",
+    "ridge_2",
+    "ridge_3",
+    "ridge_4"
+   ],
+   "palette_row": {
+    "ridge_0": 10,
+    "ridge_1": 11,
+    "ridge_2": 12,
+    "ridge_3": 13,
+    "ridge_4": 14
+   },
+   "files": [
+    "ridge_0.png",
+    "ridge_1.png",
+    "ridge_2.png",
+    "ridge_3.png",
+    "ridge_4.png"
+   ],
+   "layers": 25
+  }
+ },
+ "use": {
+  "walls": "wall finish f -> tile 'wall_f'; ACCENT (stacks) on render finishes 3/4/5/7 -> wall_0",
+  "roofs": "roof finish r -> 'roof_r'; stone slates: bottom 40% roof_4, next 35% roof_4b, rest roof_4c (whole courses: 8 / 5 / 4 rows); Cotswold rule: wall 6 or 9 with roof 2 draws roof_4",
+  "hang": "secondary finish 8-11 -> hang_0..3",
+  "plinth": "plinth_0 under brick / stone, plinth_1 under render (wall 3/4/5/7)",
+  "soldier": "soldier_f for brick finishes 0/1/2 (soldier_0 for any other finish); 24 wide, 7 tall",
+  "ridge": "ridge_r for roof finish r (ridge_4 for stone slates); v runs across the capping"
+ },
+ "courses": {
+  "brick": "3 rows (bed joint at row 3k, face 3k+1..3k+2), stretcher 7+1, half bond 4; Flemish (wall_1) header 3+1 + stretcher 7+1, alternate courses offset 6",
+  "stone": "courses 4-7 rows summing to 96, 1-row bed joint at the bottom of each course",
+  "roofs": {
+   "roof_0": {
+    "course": 5,
+    "tile": 9,
+    "offset": 4,
+    "style": "clay"
+   },
+   "roof_1": {
+    "course": 10,
+    "tile": 15,
+    "offset": 7,
+    "style": "roll"
+   },
+   "roof_2": {
+    "course": 8,
+    "tile": 12,
+    "offset": 6,
+    "style": "slate"
+   },
+   "roof_3": {
+    "course": 10,
+    "tile": 15,
+    "offset": 7,
+    "style": "flat"
+   },
+   "roof_4": {
+    "course": 8,
+    "tile": [
+     7,
+     14
+    ],
+    "offset": 0,
+    "style": "stone"
+   },
+   "roof_4b": {
+    "course": 5,
+    "tile": [
+     7,
+     14
+    ],
+    "offset": 0,
+    "style": "stone"
+   },
+   "roof_4c": {
+    "course": 4,
+    "tile": [
+     7,
+     14
+    ],
+    "offset": 0,
+    "style": "stone"
+   }
+  },
+  "hang": {
+   "hang_0": {
+    "course": 4,
+    "tile": 5,
+    "offset": 2,
+    "style": "clay"
+   },
+   "hang_1": {
+    "course": 4,
+    "tile": 5,
+    "offset": 2,
+    "style": "flat"
+   },
+   "hang_2": {
+    "course": 4,
+    "tile": 6,
+    "offset": 3,
+    "style": "slate"
+   },
+   "hang_3": {
+    "course": 4,
+    "tile": 5,
+    "offset": 2,
+    "style": "flat"
+   }
+  }
+ },
+ "palettes": {
+  "file": "palettes.png",
+  "size": [
+   16,
+   40
+  ],
+  "slots": "0-6 primary ramp t0..t6, 7 accent, 8-15 secondary (mortar / joints / extra accents); alpha 0 = unused",
+  "rows": {
+   "0": "wall_0 red brick",
+   "1": "wall_1 dark brick",
+   "2": "wall_2 buff brick",
+   "3": "wall_3 cream render",
+   "4": "wall_4 white render",
+   "5": "wall_5 pebbledash",
+   "6": "wall_6 Cotswold stone",
+   "7": "wall_7 grey render",
+   "8": "wall_8 painted brick",
+   "9": "wall_9 gritstone",
+   "10": "roof_0 clay plain tile",
+   "11": "roof_1 brown concrete",
+   "12": "roof_2 slate",
+   "13": "roof_3 grey concrete",
+   "14": "roof_4 stone slates",
+   "15": "trim white",
+   "16": "trim dark",
+   "17": "glass",
+   "18": "curtain oatmeal",
+   "19": "curtain burgundy",
+   "20": "curtain navy",
+   "21": "curtain sage",
+   "22": "nets / blinds",
+   "23": "door black",
+   "24": "door 1",
+   "25": "door 2",
+   "26": "door 3",
+   "27": "door white = trim white",
+   "28": "door 5",
+   "29": "door 6",
+   "30": "door 7",
+   "31": "brass / chrome",
+   "32": "pot terracotta",
+   "33": "pot buff",
+   "34": "stone dressings",
+   "35": "steps / paving",
+   "36": "plinth engineering brick",
+   "37": "night interior"
+  },
+  "row_index": {
+   "walls": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "roofs": [
+    10,
+    11,
+    12,
+    13,
+    14
+   ],
+   "trim_white": 15,
+   "trim_dark": 16,
+   "glass": 17,
+   "curtains": [
+    18,
+    19,
+    20,
+    21
+   ],
+   "nets_blinds": 22,
+   "doors": [
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30
+   ],
+   "brass_chrome": 31,
+   "pot_terracotta": 32,
+   "pot_buff": 33,
+   "stone_dressings": 34,
+   "steps": 35,
+   "plinth": 36,
+   "night_interior": 37,
+   "spare": [
+    38,
+    39
+   ]
+  },
+  "ramps": {
+   "0": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    [
+     13,
+     14,
+     7,
+     15
+    ]
+   ],
+   "1": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    [
+     13,
+     14,
+     7,
+     15
+    ]
+   ],
+   "2": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12
+    ],
+    [
+     13,
+     14,
+     7,
+     15
+    ]
+   ],
+   "3": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13
+    ]
+   ],
+   "4": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13
+    ]
+   ],
+   "5": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13
+    ]
+   ],
+   "6": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10
+    ],
+    [
+     11,
+     12,
+     7,
+     13
+    ]
+   ],
+   "7": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13
+    ]
+   ],
+   "8": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9
+    ],
+    [
+     10,
+     11,
+     7,
+     12
+    ]
+   ],
+   "9": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9
+    ]
+   ],
+   "10": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     7,
+     10
+    ]
+   ],
+   "11": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "12": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11,
+     12,
+     13
+    ]
+   ],
+   "13": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "14": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     7,
+     10
+    ]
+   ],
+   "15": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "16": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "17": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "18": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "19": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "20": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "21": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "22": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "23": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "24": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "25": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "26": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "27": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "28": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "29": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "30": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "31": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     8,
+     9,
+     10,
+     11
+    ]
+   ],
+   "32": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "33": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "34": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "35": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ],
+   "36": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ],
+    [
+     9,
+     8,
+     10
+    ]
+   ],
+   "37": [
+    [
+     0,
+     1,
+     2,
+     3,
+     4,
+     5,
+     6
+    ]
+   ]
+  },
+  "hue_fit_deg": {
+   "0": 3.4,
+   "2": -5.1,
+   "9": 10.4
+  },
+  "note": "Shifting = moving a texel along the sub-ramp that holds its slot (dark -> light), clamped. Doors 23-30 = the kit's DOOR_COLOURS 0-7 (27 white = trim white). Brass slots 0-4, chrome 8-11 in row 31."
+ },
+ "mortar": {
+  "wall_0": {
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "ratio": 1.285
+  },
+  "wall_1": {
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "ratio": 1.332
+  },
+  "wall_2": {
+   "bed_slot": 12,
+   "perp_slot": 8,
+   "ratio": 1.349
+  },
+  "wall_8": {
+   "bed_slot": 1,
+   "perp_slot": 2,
+   "ratio": null
+  }
+ },
+ "parts": {
+  "file": "parts.png",
+  "size": [
+   128,
+   64
+  ],
+  "encoding": "R = slot * 16 + 8 (slot = int(R * 255) >> 4), A = 255 where drawn; the shader picks the palette row",
+  "orientation": "cells upright (cell row 0 = top)",
+  "cells": {
+   "curtain_0": [
+    0,
+    0,
+    6,
+    16
+   ],
+   "curtain_1": [
+    8,
+    0,
+    6,
+    16
+   ],
+   "curtain_2": [
+    16,
+    0,
+    6,
+    16
+   ],
+   "curtain_3": [
+    24,
+    0,
+    6,
+    16
+   ],
+   "net": [
+    32,
+    0,
+    12,
+    8
+   ],
+   "blind": [
+    48,
+    0,
+    8,
+    4
+   ],
+   "reeded": [
+    60,
+    0,
+    4,
+    8
+   ],
+   "rib": [
+    68,
+    0,
+    8,
+    4
+   ],
+   "letter": [
+    80,
+    0,
+    5,
+    2
+   ],
+   "digit_0": [
+    0,
+    20,
+    3,
+    5
+   ],
+   "digit_1": [
+    4,
+    20,
+    3,
+    5
+   ],
+   "digit_2": [
+    8,
+    20,
+    3,
+    5
+   ],
+   "digit_3": [
+    12,
+    20,
+    3,
+    5
+   ],
+   "digit_4": [
+    16,
+    20,
+    3,
+    5
+   ],
+   "digit_5": [
+    20,
+    20,
+    3,
+    5
+   ],
+   "digit_6": [
+    24,
+    20,
+    3,
+    5
+   ],
+   "digit_7": [
+    28,
+    20,
+    3,
+    5
+   ],
+   "digit_8": [
+    32,
+    20,
+    3,
+    5
+   ],
+   "digit_9": [
+    36,
+    20,
+    3,
+    5
+   ]
+  },
+  "rows": {
+   "curtain_0": "curtain 18-21",
+   "curtain_1": "curtain 18-21",
+   "curtain_2": "curtain 18-21",
+   "curtain_3": "curtain 18-21",
+   "net": 22,
+   "blind": 22,
+   "reeded": 17,
+   "rib": "15 or door",
+   "letter": 31,
+   "digit_0": "31 (brass t4) or 15",
+   "digit_1": "31 (brass t4) or 15",
+   "digit_2": "31 (brass t4) or 15",
+   "digit_3": "31 (brass t4) or 15",
+   "digit_4": "31 (brass t4) or 15",
+   "digit_5": "31 (brass t4) or 15",
+   "digit_6": "31 (brass t4) or 15",
+   "digit_7": "31 (brass t4) or 15",
+   "digit_8": "31 (brass t4) or 15",
+   "digit_9": "31 (brass t4) or 15"
+  }
+ },
+ "stats": {
+  "wall_0_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 39,
+   "special_pc": 5.1,
+   "mean": [
+    143.0,
+    94.5,
+    73.3
+   ],
+   "mean_Y": 103.3,
+   "photo": "Bricks085",
+   "photo_Y": 102.4,
+   "dY_pc": 0.9,
+   "dHue_deg": 5.9,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.285,
+   "brick_median_Y": 93.1,
+   "tone_photo": 3.82,
+   "tone_used": 3.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_0_v1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 43,
+   "special_pc": 5.6,
+   "mean": [
+    140.9,
+    92.8,
+    72.5
+   ],
+   "mean_Y": 101.5,
+   "photo": "Bricks085",
+   "photo_Y": 102.4,
+   "dY_pc": -0.8,
+   "dHue_deg": 6.5,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.285,
+   "brick_median_Y": 93.1,
+   "tone_photo": 3.59,
+   "tone_used": 3.625,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_0_v2": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 33,
+   "special_pc": 4.3,
+   "mean": [
+    135.1,
+    88.3,
+    70.4
+   ],
+   "mean_Y": 97.0,
+   "photo": "Bricks085",
+   "photo_Y": 102.4,
+   "dY_pc": -5.3,
+   "dHue_deg": 8.4,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.285,
+   "brick_median_Y": 93.1,
+   "tone_photo": 2.9,
+   "tone_used": 3.375,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_1_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 512,
+   "specials": 36,
+   "special_pc": 7.0,
+   "mean": [
+    96.9,
+    71.4,
+    67.7
+   ],
+   "mean_Y": 76.6,
+   "photo": "Bricks094",
+   "photo_Y": 75.0,
+   "dY_pc": 2.1,
+   "dHue_deg": 1.4,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.332,
+   "brick_median_Y": 67.9,
+   "tone_photo": 3.31,
+   "tone_used": 3.25,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_1_v1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 512,
+   "specials": 26,
+   "special_pc": 5.1,
+   "mean": [
+    93.2,
+    69.1,
+    66.0
+   ],
+   "mean_Y": 74.0,
+   "photo": "Bricks094",
+   "photo_Y": 75.0,
+   "dY_pc": -1.4,
+   "dHue_deg": 2.8,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.332,
+   "brick_median_Y": 67.9,
+   "tone_photo": 2.52,
+   "tone_used": 2.5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_1_v2": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 512,
+   "specials": 26,
+   "special_pc": 5.1,
+   "mean": [
+    97.2,
+    71.6,
+    67.8
+   ],
+   "mean_Y": 76.8,
+   "photo": "Bricks094",
+   "photo_Y": 75.0,
+   "dY_pc": 2.4,
+   "dHue_deg": 1.3,
+   "bed_slot": 9,
+   "perp_slot": 8,
+   "mortar_ratio": 1.332,
+   "brick_median_Y": 67.9,
+   "tone_photo": 3.25,
+   "tone_used": 3.25,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_2_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 36,
+   "special_pc": 4.7,
+   "mean": [
+    183.2,
+    164.4,
+    137.3
+   ],
+   "mean_Y": 166.5,
+   "photo": "Bricks105",
+   "photo_Y": 157.6,
+   "dY_pc": 5.7,
+   "dHue_deg": 7.4,
+   "bed_slot": 12,
+   "perp_slot": 8,
+   "mortar_ratio": 1.349,
+   "brick_median_Y": 148.4,
+   "tone_photo": 4.33,
+   "tone_used": 4.125,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_2_v1": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 37,
+   "special_pc": 4.8,
+   "mean": [
+    183.5,
+    164.7,
+    137.6
+   ],
+   "mean_Y": 166.8,
+   "photo": "Bricks105",
+   "photo_Y": 157.6,
+   "dY_pc": 5.8,
+   "dHue_deg": 7.4,
+   "bed_slot": 12,
+   "perp_slot": 8,
+   "mortar_ratio": 1.349,
+   "brick_median_Y": 148.4,
+   "tone_photo": 4.57,
+   "tone_used": 4.125,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_2_v2": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 40,
+   "special_pc": 5.2,
+   "mean": [
+    180.0,
+    161.3,
+    134.8
+   ],
+   "mean_Y": 163.3,
+   "photo": "Bricks105",
+   "photo_Y": 157.6,
+   "dY_pc": 3.7,
+   "dHue_deg": 7.0,
+   "bed_slot": 12,
+   "perp_slot": 8,
+   "mortar_ratio": 1.349,
+   "brick_median_Y": 148.4,
+   "tone_photo": 3.71,
+   "tone_used": 3.75,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "mortar 1.25-1.45": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_3_v0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 2,
+   "special_pc": null,
+   "mean": [
+    217.1,
+    207.2,
+    176.5
+   ],
+   "mean_Y": 207.1,
+   "photo": "Plaster003",
+   "photo_Y": 203.7,
+   "dY_pc": 1.7,
+   "dHue_deg": 7.3,
+   "tone_photo": 4.7,
+   "tone_used": 4.75,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true
+   }
+  },
+  "wall_3_v1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 3,
+   "special_pc": null,
+   "mean": [
+    217.0,
+    207.2,
+    176.4
+   ],
+   "mean_Y": 207.0,
+   "photo": "Plaster003",
+   "photo_Y": 203.7,
+   "dY_pc": 1.6,
+   "dHue_deg": 7.3,
+   "tone_photo": 4.7,
+   "tone_used": 4.75,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true
+   }
+  },
+  "wall_3_v2": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 4,
+   "special_pc": null,
+   "mean": [
+    217.0,
+    207.1,
+    176.4
+   ],
+   "mean_Y": 207.0,
+   "photo": "Plaster003",
+   "photo_Y": 203.7,
+   "dY_pc": 1.6,
+   "dHue_deg": 7.3,
+   "tone_photo": 4.7,
+   "tone_used": 4.75,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true
+   }
+  },
+  "wall_4_v0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 2,
+   "special_pc": null,
+   "mean": [
+    229.4,
+    226.7,
+    217.0
+   ],
+   "mean_Y": 226.6,
+   "photo": "PaintedPlaster017",
+   "photo_Y": 229.3,
+   "dY_pc": -1.2,
+   "dHue_deg": null,
+   "tone_photo": 5.0,
+   "tone_used": 5.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_4_v1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 2,
+   "special_pc": null,
+   "mean": [
+    229.6,
+    226.9,
+    217.2
+   ],
+   "mean_Y": 226.8,
+   "photo": "PaintedPlaster017",
+   "photo_Y": 229.3,
+   "dY_pc": -1.1,
+   "dHue_deg": null,
+   "tone_photo": 5.0,
+   "tone_used": 5.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_4_v2": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 3,
+   "special_pc": null,
+   "mean": [
+    229.5,
+    226.7,
+    217.0
+   ],
+   "mean_Y": 226.6,
+   "photo": "PaintedPlaster017",
+   "photo_Y": 229.3,
+   "dY_pc": -1.2,
+   "dHue_deg": null,
+   "tone_photo": 5.0,
+   "tone_used": 5.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_5_v0": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 1394,
+   "specials": 51,
+   "special_pc": 3.7,
+   "mean": [
+    170.6,
+    164.5,
+    152.3
+   ],
+   "mean_Y": 164.9,
+   "photo": "Gravel023",
+   "photo_Y": 171.9,
+   "dY_pc": -4.1,
+   "dHue_deg": null,
+   "tone_photo": 3.86,
+   "tone_used": 3.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_5_v1": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 1409,
+   "specials": 45,
+   "special_pc": 3.2,
+   "mean": [
+    170.7,
+    164.5,
+    152.3
+   ],
+   "mean_Y": 164.9,
+   "photo": "Gravel023",
+   "photo_Y": 171.9,
+   "dY_pc": -4.1,
+   "dHue_deg": null,
+   "tone_photo": 3.86,
+   "tone_used": 3.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_5_v2": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 1399,
+   "specials": 45,
+   "special_pc": 3.2,
+   "mean": [
+    170.7,
+    164.5,
+    152.3
+   ],
+   "mean_Y": 164.9,
+   "photo": "Gravel023",
+   "photo_Y": 171.9,
+   "dY_pc": -4.1,
+   "dHue_deg": null,
+   "tone_photo": 3.86,
+   "tone_used": 3.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_6_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 287,
+   "specials": 16,
+   "special_pc": 5.6,
+   "mean": [
+    157.2,
+    132.6,
+    95.2
+   ],
+   "mean_Y": 135.1,
+   "photo": "Bricks084",
+   "photo_Y": 142.9,
+   "dY_pc": -5.5,
+   "dHue_deg": 0.5,
+   "joint_slot": 9,
+   "tone_photo": 3.16,
+   "tone_used": 4.125,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_6_v1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 301,
+   "specials": 15,
+   "special_pc": 5.0,
+   "mean": [
+    156.8,
+    132.2,
+    94.9
+   ],
+   "mean_Y": 134.8,
+   "photo": "Bricks084",
+   "photo_Y": 142.9,
+   "dY_pc": -5.7,
+   "dHue_deg": 0.4,
+   "joint_slot": 9,
+   "tone_photo": 3.31,
+   "tone_used": 4.25,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_6_v2": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 294,
+   "specials": 23,
+   "special_pc": 7.8,
+   "mean": [
+    157.4,
+    132.4,
+    94.5
+   ],
+   "mean_Y": 135.0,
+   "photo": "Bricks084",
+   "photo_Y": 142.9,
+   "dY_pc": -5.6,
+   "dHue_deg": 0.3,
+   "joint_slot": 9,
+   "tone_photo": 3.19,
+   "tone_used": 4.125,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_7_v0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 3,
+   "special_pc": null,
+   "mean": [
+    156.0,
+    158.2,
+    157.2
+   ],
+   "mean_Y": 157.7,
+   "photo": "Plaster001",
+   "photo_Y": 159.0,
+   "dY_pc": -0.8,
+   "dHue_deg": null,
+   "tone_photo": 3.61,
+   "tone_used": 3.625,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_7_v1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 2,
+   "special_pc": null,
+   "mean": [
+    156.3,
+    158.5,
+    157.4
+   ],
+   "mean_Y": 157.9,
+   "photo": "Plaster001",
+   "photo_Y": 159.0,
+   "dY_pc": -0.7,
+   "dHue_deg": null,
+   "tone_photo": 3.61,
+   "tone_used": 3.625,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_7_v2": {
+   "colours": 6,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 4,
+   "special_pc": null,
+   "mean": [
+    156.0,
+    158.2,
+    157.2
+   ],
+   "mean_Y": 157.7,
+   "photo": "Plaster001",
+   "photo_Y": 159.0,
+   "dY_pc": -0.8,
+   "dHue_deg": null,
+   "tone_photo": 3.61,
+   "tone_used": 3.625,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true
+   }
+  },
+  "wall_8_v0": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 27,
+   "special_pc": 3.5,
+   "mean": [
+    191.5,
+    189.0,
+    183.3
+   ],
+   "mean_Y": 189.1,
+   "photo": "Bricks060",
+   "photo_Y": 201.1,
+   "dY_pc": -6.0,
+   "dHue_deg": null,
+   "bed_slot": 1,
+   "perp_slot": 2,
+   "tone_photo": 3.12,
+   "tone_used": 4.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_8_v1": {
+   "colours": 7,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 34,
+   "special_pc": 4.4,
+   "mean": [
+    191.9,
+    189.4,
+    183.6
+   ],
+   "mean_Y": 189.5,
+   "photo": "Bricks060",
+   "photo_Y": 201.1,
+   "dY_pc": -5.8,
+   "dHue_deg": null,
+   "bed_slot": 1,
+   "perp_slot": 2,
+   "tone_photo": 3.38,
+   "tone_used": 5.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_8_v2": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 34,
+   "special_pc": 4.4,
+   "mean": [
+    192.1,
+    189.5,
+    183.8
+   ],
+   "mean_Y": 189.7,
+   "photo": "Bricks060",
+   "photo_Y": 201.1,
+   "dY_pc": -5.7,
+   "dHue_deg": null,
+   "bed_slot": 1,
+   "perp_slot": 2,
+   "tone_photo": 3.25,
+   "tone_used": 5.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_9_v0": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 373,
+   "specials": 27,
+   "special_pc": 7.2,
+   "mean": [
+    93.9,
+    85.2,
+    71.8
+   ],
+   "mean_Y": 86.1,
+   "photo": "Bricks102",
+   "photo_Y": 91.2,
+   "dY_pc": -5.7,
+   "dHue_deg": 7.4,
+   "joint_slot": 9,
+   "tone_photo": 2.53,
+   "tone_used": 4.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_9_v1": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 334,
+   "specials": 26,
+   "special_pc": 7.8,
+   "mean": [
+    94.0,
+    85.4,
+    71.9
+   ],
+   "mean_Y": 86.3,
+   "photo": "Bricks102",
+   "photo_Y": 91.2,
+   "dY_pc": -5.5,
+   "dHue_deg": 7.4,
+   "joint_slot": 9,
+   "tone_photo": 3.24,
+   "tone_used": 3.875,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "wall_9_v2": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 357,
+   "specials": 21,
+   "special_pc": 5.9,
+   "mean": [
+    93.7,
+    85.1,
+    71.7
+   ],
+   "mean_Y": 85.9,
+   "photo": "Bricks102",
+   "photo_Y": 91.2,
+   "dY_pc": -5.8,
+   "dHue_deg": 7.4,
+   "joint_slot": 9,
+   "tone_photo": 2.89,
+   "tone_used": 4.0,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_0_v0": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 320,
+   "specials": 19,
+   "special_pc": 5.9,
+   "mean": [
+    130.9,
+    67.8,
+    49.2
+   ],
+   "mean_Y": 79.9,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -2.7,
+   "dHue_deg": 3.7,
+   "moss": 4,
+   "light_pc": 16.2,
+   "tone_photo": 3.69,
+   "tone_used": 4.0,
+   "course": 5,
+   "tile": 9,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_0_v1": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 320,
+   "specials": 19,
+   "special_pc": 5.9,
+   "mean": [
+    130.8,
+    67.8,
+    49.1
+   ],
+   "mean_Y": 79.8,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -2.8,
+   "dHue_deg": 3.7,
+   "moss": 10,
+   "light_pc": 16.6,
+   "tone_photo": 3.49,
+   "tone_used": 4.0,
+   "course": 5,
+   "tile": 9,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_0_v2": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 320,
+   "specials": 19,
+   "special_pc": 5.9,
+   "mean": [
+    131.0,
+    68.0,
+    49.2
+   ],
+   "mean_Y": 80.0,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -2.5,
+   "dHue_deg": 3.6,
+   "moss": 12,
+   "light_pc": 18.1,
+   "tone_photo": 3.37,
+   "tone_used": 4.0,
+   "course": 5,
+   "tile": 9,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_1_v0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    66.1,
+    52.6,
+    45.0
+   ],
+   "mean_Y": 54.9,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": -5.9,
+   "dHue_deg": null,
+   "light_pc": 9.4,
+   "tone_photo": 2.18,
+   "tone_used": 2.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_1_v1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    66.3,
+    52.8,
+    45.1
+   ],
+   "mean_Y": 55.1,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": -5.6,
+   "dHue_deg": null,
+   "light_pc": 11.5,
+   "tone_photo": 2.19,
+   "tone_used": 2.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_1_v2": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    66.0,
+    52.6,
+    44.9
+   ],
+   "mean_Y": 54.9,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": -6.0,
+   "dHue_deg": null,
+   "light_pc": 10.4,
+   "tone_photo": 2.46,
+   "tone_used": 2.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_2_v0": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 150,
+   "specials": 6,
+   "special_pc": 4.0,
+   "mean": [
+    37.2,
+    49.7,
+    68.3
+   ],
+   "mean_Y": 48.4,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": -2.3,
+   "dHue_deg": 1.4,
+   "light_pc": 3.3,
+   "tone_photo": 2.02,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": 12,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_2_v1": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 150,
+   "specials": 6,
+   "special_pc": 4.0,
+   "mean": [
+    37.2,
+    49.8,
+    68.4
+   ],
+   "mean_Y": 48.5,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": -2.1,
+   "dHue_deg": 1.4,
+   "light_pc": 4.7,
+   "tone_photo": 2.85,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": 12,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_2_v2": {
+   "colours": 5,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 150,
+   "specials": 6,
+   "special_pc": 4.0,
+   "mean": [
+    37.1,
+    49.5,
+    68.1
+   ],
+   "mean_Y": 48.2,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": -2.6,
+   "dHue_deg": 1.5,
+   "light_pc": 2.0,
+   "tone_photo": 2.71,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": 12,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_3_v0": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    73.5,
+    76.4,
+    80.1
+   ],
+   "mean_Y": 76.1,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": -1.8,
+   "dHue_deg": null,
+   "light_pc": 8.3,
+   "tone_photo": 2.71,
+   "tone_used": 3.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_3_v1": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    73.7,
+    76.6,
+    80.2
+   ],
+   "mean_Y": 76.2,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": -1.6,
+   "dHue_deg": null,
+   "light_pc": 9.4,
+   "tone_photo": 2.71,
+   "tone_used": 3.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_3_v2": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 96,
+   "specials": 6,
+   "special_pc": 6.2,
+   "mean": [
+    73.7,
+    76.6,
+    80.2
+   ],
+   "mean_Y": 76.3,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": -1.6,
+   "dHue_deg": null,
+   "light_pc": 10.4,
+   "tone_photo": 2.91,
+   "tone_used": 3.0,
+   "course": 10,
+   "tile": 15,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "roof_4_v0": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 178,
+   "specials": 7,
+   "special_pc": 3.9,
+   "mean": [
+    93.2,
+    83.0,
+    64.4
+   ],
+   "mean_Y": 83.8,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": 2.3,
+   "dHue_deg": 3.6,
+   "moss": 3,
+   "light_pc": 2.2,
+   "tone_photo": 1.79,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4_v1": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 174,
+   "specials": 7,
+   "special_pc": 4.0,
+   "mean": [
+    92.9,
+    82.7,
+    64.3
+   ],
+   "mean_Y": 83.6,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": 2.0,
+   "dHue_deg": 3.5,
+   "moss": 3,
+   "light_pc": 2.9,
+   "tone_photo": 1.5,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4_v2": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 178,
+   "specials": 7,
+   "special_pc": 3.9,
+   "mean": [
+    92.6,
+    82.4,
+    64.0
+   ],
+   "mean_Y": 83.3,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": 1.7,
+   "dHue_deg": 3.6,
+   "moss": 6,
+   "light_pc": 2.2,
+   "tone_photo": 2.22,
+   "tone_used": 3.0,
+   "course": 8,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4b_v0": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 279,
+   "specials": 11,
+   "special_pc": 3.9,
+   "mean": [
+    89.8,
+    80.0,
+    62.5
+   ],
+   "mean_Y": 80.8,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -1.3,
+   "dHue_deg": 3.1,
+   "moss": 5,
+   "light_pc": 2.2,
+   "tone_photo": 3.15,
+   "tone_used": 3.0,
+   "course": 5,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4b_v1": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 277,
+   "specials": 11,
+   "special_pc": 4.0,
+   "mean": [
+    90.5,
+    80.6,
+    63.0
+   ],
+   "mean_Y": 81.4,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -0.6,
+   "dHue_deg": 3.0,
+   "moss": 5,
+   "light_pc": 3.6,
+   "tone_photo": 3.14,
+   "tone_used": 3.0,
+   "course": 5,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4b_v2": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 290,
+   "specials": 12,
+   "special_pc": 4.1,
+   "mean": [
+    89.8,
+    80.0,
+    62.5
+   ],
+   "mean_Y": 80.8,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -1.3,
+   "dHue_deg": 3.1,
+   "moss": 7,
+   "light_pc": 2.8,
+   "tone_photo": 2.52,
+   "tone_used": 3.0,
+   "course": 5,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4c_v0": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 351,
+   "specials": 14,
+   "special_pc": 4.0,
+   "mean": [
+    88.7,
+    79.0,
+    62.0
+   ],
+   "mean_Y": 79.8,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -2.6,
+   "dHue_deg": 2.7,
+   "moss": 14,
+   "light_pc": 4.3,
+   "tone_photo": 1.96,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4c_v1": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 354,
+   "specials": 14,
+   "special_pc": 4.0,
+   "mean": [
+    88.3,
+    78.6,
+    61.7
+   ],
+   "mean_Y": 79.5,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -3.0,
+   "dHue_deg": 2.7,
+   "moss": 6,
+   "light_pc": 3.4,
+   "tone_photo": 1.89,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "roof_4c_v2": {
+   "colours": 6,
+   "colours_over_1pc": 4,
+   "orphans": 0,
+   "seamless": true,
+   "units": 348,
+   "specials": 14,
+   "special_pc": 4.0,
+   "mean": [
+    88.1,
+    78.5,
+    61.6
+   ],
+   "mean_Y": 79.3,
+   "photo": "RoofingTiles003",
+   "photo_Y": 81.9,
+   "dY_pc": -3.2,
+   "dHue_deg": 2.7,
+   "moss": 9,
+   "light_pc": 2.6,
+   "tone_photo": 2.23,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": [
+    7,
+    14
+   ],
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "hang_0_v0": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    126.4,
+    66.0,
+    48.6
+   ],
+   "mean_Y": 77.6,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -5.5,
+   "dHue_deg": 4.1,
+   "moss": 19,
+   "light_pc": 21.1,
+   "tone_photo": 3.6,
+   "tone_used": 4.125,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_0_v1": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    126.6,
+    66.2,
+    48.7
+   ],
+   "mean_Y": 77.8,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -5.3,
+   "dHue_deg": 4.0,
+   "moss": 18,
+   "light_pc": 21.2,
+   "tone_photo": 3.6,
+   "tone_used": 4.125,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_0_v2": {
+   "colours": 7,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    126.6,
+    66.2,
+    48.7
+   ],
+   "mean_Y": 77.8,
+   "photo": "RoofingTiles012A",
+   "photo_Y": 82.1,
+   "dY_pc": -5.3,
+   "dHue_deg": 4.0,
+   "moss": 15,
+   "light_pc": 21.4,
+   "tone_photo": 3.67,
+   "tone_used": 4.125,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_1_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    71.8,
+    57.5,
+    48.7
+   ],
+   "mean_Y": 59.9,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": 2.5,
+   "dHue_deg": null,
+   "light_pc": 9.3,
+   "tone_photo": 1.54,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_1_v1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    71.9,
+    57.6,
+    48.7
+   ],
+   "mean_Y": 60.0,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": 2.8,
+   "dHue_deg": null,
+   "light_pc": 9.7,
+   "tone_photo": 2.35,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_1_v2": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    71.7,
+    57.4,
+    48.6
+   ],
+   "mean_Y": 59.8,
+   "photo": "RoofingTiles015C",
+   "photo_Y": 58.4,
+   "dY_pc": 2.5,
+   "dHue_deg": null,
+   "light_pc": 9.3,
+   "tone_photo": 2.71,
+   "tone_used": 3.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_2_v0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 600,
+   "specials": 24,
+   "special_pc": 4.0,
+   "mean": [
+    41.0,
+    54.8,
+    72.9
+   ],
+   "mean_Y": 53.2,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": 7.4,
+   "dHue_deg": 1.3,
+   "light_pc": 4.0,
+   "tone_photo": 2.57,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 6,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "hang_2_v1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 600,
+   "specials": 24,
+   "special_pc": 4.0,
+   "mean": [
+    41.0,
+    54.8,
+    72.9
+   ],
+   "mean_Y": 53.2,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": 7.3,
+   "dHue_deg": 1.3,
+   "light_pc": 3.2,
+   "tone_photo": 2.57,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 6,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "hang_2_v2": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 600,
+   "specials": 24,
+   "special_pc": 4.0,
+   "mean": [
+    41.0,
+    54.8,
+    72.9
+   ],
+   "mean_Y": 53.2,
+   "photo": "RoofingTiles013A",
+   "photo_Y": 49.5,
+   "dY_pc": 7.4,
+   "dHue_deg": 1.3,
+   "light_pc": 3.8,
+   "tone_photo": 2.85,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 6,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "mean hue 10 deg": true,
+    "specials ~5-6%": true,
+    "light slates <= 5%": true
+   }
+  },
+  "hang_3_v0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    79.1,
+    81.6,
+    84.3
+   ],
+   "mean_Y": 81.3,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": 4.8,
+   "dHue_deg": null,
+   "light_pc": 9.3,
+   "tone_photo": 2.37,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_3_v1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    78.9,
+    81.4,
+    84.1
+   ],
+   "mean_Y": 81.1,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": 4.6,
+   "dHue_deg": null,
+   "light_pc": 9.9,
+   "tone_photo": 3.04,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "hang_3_v2": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 720,
+   "specials": 43,
+   "special_pc": 6.0,
+   "mean": [
+    79.3,
+    81.8,
+    84.4
+   ],
+   "mean_Y": 81.4,
+   "photo": "RoofingTiles015A",
+   "photo_Y": 77.5,
+   "dY_pc": 5.1,
+   "dHue_deg": null,
+   "light_pc": 10.8,
+   "tone_photo": 2.91,
+   "tone_used": 4.0,
+   "course": 4,
+   "tile": 5,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true,
+    "mean Y +-12%": true,
+    "specials ~5-6%": true
+   }
+  },
+  "plinth_0": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 768,
+   "specials": 46,
+   "special_pc": 6.0,
+   "mean": [
+    69.4,
+    62.8,
+    63.9
+   ],
+   "mean_Y": 64.3,
+   "bed_slot": 8,
+   "perp_slot": 9,
+   "mortar_ratio": 1.253,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "plinth_1": {
+   "colours": 5,
+   "colours_over_1pc": 5,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    108.5,
+    112.4,
+    116.2
+   ],
+   "mean_Y": 111.8,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "soldier_0": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 8,
+   "specials": 0,
+   "special_pc": 0.0,
+   "mean": [
+    142.5,
+    89.4,
+    68.0
+   ],
+   "mean_Y": 99.1,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "soldier_1": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 8,
+   "specials": 0,
+   "special_pc": 0.0,
+   "mean": [
+    104.7,
+    73.2,
+    68.5
+   ],
+   "mean_Y": 79.6,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "soldier_2": {
+   "colours": 6,
+   "colours_over_1pc": 6,
+   "orphans": 0,
+   "seamless": true,
+   "units": 8,
+   "specials": 0,
+   "special_pc": 0.0,
+   "mean": [
+    172.8,
+    152.9,
+    126.6
+   ],
+   "mean_Y": 155.2,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "ridge_0": {
+   "colours": 7,
+   "colours_over_1pc": 7,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    130.4,
+    68.4,
+    51.0
+   ],
+   "mean_Y": 80.4,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "ridge_1": {
+   "colours": 7,
+   "colours_over_1pc": 7,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    88.2,
+    70.9,
+    59.5
+   ],
+   "mean_Y": 73.8,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "ridge_2": {
+   "colours": 7,
+   "colours_over_1pc": 7,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    46.4,
+    59.9,
+    77.8
+   ],
+   "mean_Y": 58.3,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "ridge_3": {
+   "colours": 7,
+   "colours_over_1pc": 7,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    83.2,
+    85.7,
+    88.0
+   ],
+   "mean_Y": 85.3,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  },
+  "ridge_4": {
+   "colours": 7,
+   "colours_over_1pc": 7,
+   "orphans": 0,
+   "seamless": true,
+   "units": 0,
+   "specials": 0,
+   "special_pc": null,
+   "mean": [
+    107.0,
+    95.3,
+    76.6
+   ],
+   "mean_Y": 96.4,
+   "rules": {
+    "palette": true,
+    "orphans": true,
+    "seamless": true
+   }
+  }
+ }
+}

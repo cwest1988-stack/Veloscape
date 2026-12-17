@@ -1,0 +1,47 @@
+{
+ "kind": "terrace",
+ "family": "victorian",
+ "role": "mid",
+ "width": 5.0,
+ "depth": 9.2,
+ "height": 9.703,
+ "doors": [
+  1.4500000000000002
+ ],
+ "front": 2.4,
+ "units": 1,
+ "name": "kit_terrace_victorian",
+ "kit": true,
+ "triangles": 768,
+ "far_triangles": 90,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   1,
+   2,
+   4
+  ],
+  "roofs": [
+   2
+  ],
+  "second": [
+   0
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

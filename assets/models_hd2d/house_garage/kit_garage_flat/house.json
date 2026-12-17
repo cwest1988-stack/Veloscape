@@ -1,0 +1,41 @@
+{
+ "kind": "garage",
+ "family": "flat",
+ "role": "garage",
+ "width": 3.0,
+ "depth": 5.45,
+ "height": 2.7,
+ "doors": [],
+ "front": 0.0,
+ "units": 1,
+ "name": "kit_garage_flat",
+ "kit": true,
+ "triangles": 96,
+ "far_triangles": 24,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   2,
+   3
+  ],
+  "roofs": [
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

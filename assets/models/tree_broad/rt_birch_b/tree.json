@@ -1,0 +1,11 @@
+{
+ "name": "rt_birch_b",
+ "species": "birch",
+ "slot": "tree_broad",
+ "height": 16.26,
+ "spread": 11.68,
+ "triangles": 9176,
+ "far_triangles": 934,
+ "cards": 1612,
+ "source": "tools/blender/tree_kit.py"
+}

@@ -1,0 +1,191 @@
+{
+ "_about": "Fit card written by tools/make_frame_bike.py: the Canyon Endurace frameset with the SuperSix bar and stem, the realistic bike's round post and saddle, and the realistic road bike's wheels and drivetrain. Bike axes, metres: X rider's right, Y up, Z rear.",
+ "bike": "canyon_endurace",
+ "pitch_deg_nose_up": 0.0,
+ "ground_y": 0.0,
+ "wheel_front": {
+  "hub": [
+   0.0,
+   0.335,
+   -0.5737
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.0795,
+   0.047
+  ]
+ },
+ "wheel_rear": {
+  "hub": [
+   0.0,
+   0.335,
+   0.4063
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.072,
+   0.0635
+  ]
+ },
+ "bb": [
+  0.0,
+  0.2696,
+  0.0
+ ],
+ "cranks": [],
+ "chainring": {
+  "x_range": [
+   0.0385,
+   0.0495
+  ],
+  "r": 0.102
+ },
+ "chainset": [
+  {
+   "x_range": [
+    0.0385,
+    0.0495
+   ],
+   "r": 0.102
+  },
+  {
+   "x_range": [
+    0.055,
+    0.1
+   ],
+   "r": 0.195
+  },
+  {
+   "x_range": [
+    -0.1,
+    -0.055
+   ],
+   "r": 0.195
+  }
+ ],
+ "saddle": {
+  "sit": [
+   0.0,
+   0.9641,
+   0.2528
+  ],
+  "nose_top": [
+   0.0,
+   0.9591,
+   0.0549
+  ],
+  "tail_top": [
+   0.0,
+   0.9741,
+   0.3207
+  ],
+  "top_y": 0.9741,
+  "width": 0.06
+ },
+ "seatpost": {
+  "point": [
+   0.0,
+   0.7526,
+   0.1271
+  ],
+  "dir_up": [
+   0.0,
+   0.9615,
+   0.2747
+  ],
+  "radius": 0.0136,
+  "exposed": 0.158,
+  "saddle_box": {
+   "y_min": 0.9041,
+   "z_min": 0.0249,
+   "x_max": 0.085
+  }
+ },
+ "grips": {
+  "hood_right": [
+   0.2,
+   0.9166,
+   -0.5333
+  ],
+  "hood_left": [
+   -0.2,
+   0.9166,
+   -0.5333
+  ],
+  "tops_right": [
+   0.11,
+   0.8817,
+   -0.4683
+  ],
+  "tops_left": [
+   -0.11,
+   0.8817,
+   -0.4683
+  ],
+  "drops_right": [
+   0.1936,
+   0.7465,
+   -0.4552
+  ],
+  "drops_left": [
+   -0.1936,
+   0.7465,
+   -0.4552
+  ],
+  "bar_clamp": [
+   0.0,
+   0.8817,
+   -0.4627
+  ]
+ },
+ "standover": [
+  0.0,
+  0.7958,
+  -0.128
+ ],
+ "head_top": [
+  0.0,
+  0.8249,
+  -0.3899
+ ],
+ "steer_dir_up": [
+  0.0,
+  0.9522,
+  0.3054
+ ],
+ "albedo": "canyon_endurace.png",
+ "orm": "canyon_endurace_orm.png",
+ "label": "Canyon Endurace",
+ "parts_uv2": true,
+ "paint_uv": [
+  [
+   0.0,
+   0.0,
+   0.5,
+   1.0
+  ]
+ ],
+ "paint_hue": true,
+ "paint_two_tone": false,
+ "triangles": 47660
+}

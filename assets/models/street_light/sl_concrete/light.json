@@ -1,0 +1,18 @@
+{
+ "style": "concrete",
+ "areas": [
+  "town",
+  "village"
+ ],
+ "name": "sl_concrete",
+ "height": 6.026,
+ "reach": 1.537,
+ "arm": [
+  1.0,
+  0.0,
+  0.0
+ ],
+ "triangles": 630,
+ "far_triangles": 240,
+ "source": "tools/blender/street_lights.py"
+}

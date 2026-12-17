@@ -1,0 +1,15 @@
+{
+ "kind": "flats",
+ "name": "flats_russet",
+ "units": 1,
+ "width": 22.79,
+ "depth": 22.92,
+ "height": 11.73,
+ "garden": 9.4,
+ "scale": 11.46,
+ "triangles": 10511,
+ "far_triangles": 3960,
+ "method": "as it was",
+ "source": "flats_russet.glb",
+ "source_triangles": 10511
+}

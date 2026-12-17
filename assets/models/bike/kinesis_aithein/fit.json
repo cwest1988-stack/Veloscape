@@ -1,0 +1,191 @@
+{
+ "_about": "Fit card written by tools/make_frame_bike.py: the Kinesis Aithein frameset with the SuperSix bar and stem, the realistic bike's round post and saddle, and the realistic road bike's wheels and drivetrain. Bike axes, metres: X rider's right, Y up, Z rear.",
+ "bike": "kinesis_aithein",
+ "pitch_deg_nose_up": 0.0,
+ "ground_y": 0.0,
+ "wheel_front": {
+  "hub": [
+   0.0,
+   0.335,
+   -0.5661
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.0795,
+   0.047
+  ]
+ },
+ "wheel_rear": {
+  "hub": [
+   0.0,
+   0.335,
+   0.4139
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.072,
+   0.0635
+  ]
+ },
+ "bb": [
+  0.0,
+  0.2655,
+  0.0
+ ],
+ "cranks": [],
+ "chainring": {
+  "x_range": [
+   0.0385,
+   0.0495
+  ],
+  "r": 0.102
+ },
+ "chainset": [
+  {
+   "x_range": [
+    0.0385,
+    0.0495
+   ],
+   "r": 0.102
+  },
+  {
+   "x_range": [
+    0.055,
+    0.1
+   ],
+   "r": 0.195
+  },
+  {
+   "x_range": [
+    -0.1,
+    -0.055
+   ],
+   "r": 0.195
+  }
+ ],
+ "saddle": {
+  "sit": [
+   0.0,
+   1.0141,
+   0.2994
+  ],
+  "nose_top": [
+   0.0,
+   1.0091,
+   0.1013
+  ],
+  "tail_top": [
+   0.0,
+   1.0241,
+   0.3676
+  ],
+  "top_y": 1.0241,
+  "width": 0.06
+ },
+ "seatpost": {
+  "point": [
+   0.0,
+   0.8026,
+   0.1673
+  ],
+  "dir_up": [
+   0.0,
+   0.9537,
+   0.3008
+  ],
+  "radius": 0.0136,
+  "exposed": 0.158,
+  "saddle_box": {
+   "y_min": 0.9541,
+   "z_min": 0.0713,
+   "x_max": 0.085
+  }
+ },
+ "grips": {
+  "hood_right": [
+   0.2,
+   0.9156,
+   -0.5045
+  ],
+  "hood_left": [
+   -0.2,
+   0.9156,
+   -0.5045
+  ],
+  "tops_right": [
+   0.11,
+   0.8807,
+   -0.4395
+  ],
+  "tops_left": [
+   -0.11,
+   0.8807,
+   -0.4395
+  ],
+  "drops_right": [
+   0.1936,
+   0.7455,
+   -0.4264
+  ],
+  "drops_left": [
+   -0.1936,
+   0.7455,
+   -0.4264
+  ],
+  "bar_clamp": [
+   0.0,
+   0.8807,
+   -0.4339
+  ]
+ },
+ "standover": [
+  0.0,
+  0.7874,
+  -0.128
+ ],
+ "head_top": [
+  0.0,
+  0.8239,
+  -0.3612
+ ],
+ "steer_dir_up": [
+  0.0,
+  0.947,
+  0.3213
+ ],
+ "albedo": "kinesis_aithein.png",
+ "orm": "kinesis_aithein_orm.png",
+ "label": "Kinesis Aithein",
+ "parts_uv2": true,
+ "paint_uv": [
+  [
+   0.0,
+   0.0,
+   0.5,
+   1.0
+  ]
+ ],
+ "paint_hue": true,
+ "paint_two_tone": false,
+ "triangles": 50900
+}

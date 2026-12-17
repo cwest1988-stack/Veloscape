@@ -1,0 +1,118 @@
+{
+ "_about": "The pixel woman (owner, 5 Dec 2026: 'male and female' road cyclists with a pixel texture finish, rigged to fit the animated pedal animation): the owner's Meshy model (image-to-3D of their pixel-art picture, task 1fd7e371), decimated to 40k triangles, warped so its joints sit on Clive's (assets/models/rider/anim_cyclist) and given his skin weights, on his armature, so his clips, bike fit and poses work unchanged (the session's m2_prep.py / f2_fit.py Blender scripts). Her face is placed with its nose at Clive's head joint; her larger head moves rigidly. Cut into kit pieces by the texture's colour and place; Hair (sprite id 15, always her own texture) is weighted to the Head bone only, so the ponytail follows the head. The HD-2D crisp pass draws her texture (models_hd2d/rider/pixel_cyclist_f_sprite.json 'textured'). Otherwise read as Clive's kit.json.",
+ "model_height": 1.8,
+ "all_meshes": true,
+ "keep_mesh": true,
+ "keep_weights": true,
+ "clips": {
+  "file": "pixel_cyclist_f.clips",
+  "fit": "ref54",
+  "seated": "RideHoods-loop",
+  "standing": "ClimbStanding-loop"
+ },
+ "pieces": {
+  "Jersey": "jersey",
+  "Helmet": "helmet",
+  "BibShorts": "shorts",
+  "Shoes": "shoes",
+  "Socks": "socks",
+  "Body": "skin"
+ },
+ "true_feet": true,
+ "rigid_head": {
+  "_about": "Everything above the line from under the chin to the nape follows the head bone alone (metres at model_height, from the Head joint: [up, back]); the model's own neck weights return over blend below it. custom_rider.gd.",
+  "chin": [
+   -0.086,
+   -0.1
+  ],
+  "nape": [
+   -0.045,
+   0.06
+  ],
+  "blend": 0.05
+ },
+ "pose": {
+  "hoods_torso": 41.2,
+  "spine": [
+   0.407,
+   0.625,
+   0.844
+  ],
+  "clav": [
+   0.05,
+   0.204,
+   0.0
+  ],
+  "neck_share": 0.423,
+  "head_pitch": 0.256,
+  "head_pitch_drops": -0.1,
+  "head_pitch_tuck": -0.18,
+  "hood_palm": [
+   0.001,
+   0.03,
+   0.017
+  ],
+  "hood_dir": [
+   -0.061,
+   -0.642,
+   -0.764
+  ],
+  "hood_thumb": [
+   0.418,
+   0.712,
+   -0.564
+  ],
+  "fc_ix": [
+   0.66,
+   0.96,
+   0.61
+  ],
+  "fc_md": [
+   0.66,
+   0.96,
+   0.61
+  ],
+  "fc_rg": [
+   0.66,
+   0.96,
+   0.61
+  ],
+  "fc_pk": [
+   0.66,
+   0.96,
+   0.61
+  ],
+  "fc_th": [
+   0.08,
+   0.08,
+   0.16
+  ],
+  "fb_ix": [
+   1.1,
+   1.3,
+   0.7
+  ],
+  "fb_md": [
+   1.1,
+   1.3,
+   0.7
+  ],
+  "fb_rg": [
+   1.1,
+   1.3,
+   0.7
+  ],
+  "fb_pk": [
+   1.1,
+   1.3,
+   0.7
+  ],
+  "fb_th": [
+   0.5,
+   0.4,
+   0.3
+  ],
+  "th_fwd": 0.0,
+  "close": 0.0
+ }
+}

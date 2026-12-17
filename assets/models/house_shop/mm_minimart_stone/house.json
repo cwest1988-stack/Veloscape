@@ -1,0 +1,13 @@
+{
+ "kind": "shop",
+ "family": "minimart",
+ "name": "mm_minimart_stone",
+ "width": 17.1,
+ "depth": 21.2,
+ "height": 4.62,
+ "units": 1,
+ "front": 0.0,
+ "triangles": 930,
+ "far_triangles": 270,
+ "source": "tools/blender/mini_mart.py"
+}

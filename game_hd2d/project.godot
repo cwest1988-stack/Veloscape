@@ -1,0 +1,86 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="Veloscape HD-2D"
+config/description="Indoor cycling through procedurally generated worlds built from your GPX routes."
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7", "Forward Plus")
+config/icon="res://icon.svg"
+boot_splash/bg_color=Color(0.039, 0.059, 0.11, 1)
+boot_splash/image="res://assets/ui/splash.png"
+boot_splash/stretch_mode=4
+
+[autoload]
+
+Settings="*res://scripts/settings.gd"
+Devices="*res://scripts/devices.gd"
+
+[display]
+
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/mode=2
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/vsync/vsync_mode=1
+window/dpi/allow_hidpi.web=false
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+renderer/rendering_method="forward_plus"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+textures/default_filters/anisotropic_filtering_level=4
+environment/defaults/default_clear_color=Color(0.55, 0.65, 0.78, 1)
+
+[shader_globals]
+
+pixel_ppm={
+"type": "float",
+"value": 24.0
+}
+night={
+"type": "float",
+"value": 0.0
+}
+season={
+"type": "float",
+"value": 1.5
+}
+wetness={
+"type": "float",
+"value": 0.0
+}
+reveal_params={
+"type": "vec4",
+"value": Vector4(6, 25, 25, 0)
+}
+reveal_center={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+reveal_color={
+"type": "color",
+"value": Color(0.25, 0.85, 1, 1)
+}
+reveal_path={
+"type": "sampler2D",
+"value": ""
+}
+world_origin={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+
+[debug]
+
+file_logging/max_log_files=30

@@ -1,0 +1,6 @@
+; A tiny stand-alone project for tools/import_house_models.py: it only runs convert.gd, with none
+; of the game's autoloads (so it never talks to the Bluetooth bridge or touches the game's settings).
+config_version=5
+
+[application]
+config/name="VeloscapeHouseConvert"

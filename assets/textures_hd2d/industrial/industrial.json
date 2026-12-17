@@ -1,0 +1,19 @@
+{
+ "ppm": 32,
+ "size": 160,
+ "layers": [
+  "clad_grey",
+  "clad_green",
+  "clad_blue",
+  "clad_cream",
+  "roof",
+  "roller_door",
+  "bricks",
+  "windows",
+  "steel_door",
+  "concrete",
+  "palisade",
+  "fascia",
+  "trailer"
+ ]
+}

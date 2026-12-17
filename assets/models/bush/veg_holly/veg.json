@@ -1,0 +1,7 @@
+{
+ "name": "veg_holly",
+ "slot": "bush",
+ "triangles": 196,
+ "far_triangles": 42,
+ "source": "tools/blender/vegetation_kit.py"
+}

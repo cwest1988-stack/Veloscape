@@ -1,0 +1,18 @@
+{
+ "kind": "pub",
+ "family": "pub",
+ "name": "pub_brick",
+ "landmark": true,
+ "width": 24.0,
+ "depth": 18.0,
+ "height": 11.1,
+ "units": 1,
+ "front": 0.0,
+ "doors": [
+  -4.6
+ ],
+ "pub_name": "THE BELL INN",
+ "finish": "brick",
+ "triangles": 3654,
+ "source": "tools/blender/village_pub.py"
+}

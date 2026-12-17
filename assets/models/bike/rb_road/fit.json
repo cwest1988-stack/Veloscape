@@ -1,0 +1,194 @@
+{
+ "_about": "Fit card of the realistic road bike, written by tools/blender/road_bike.py (bike axes, metres: X rider's right, Y up, Z rear). Read by game/scripts/custom_rider.gd.",
+ "bike": "rb_road",
+ "pitch_deg_nose_up": 0.0,
+ "ground_y": 0.0,
+ "wheel_front": {
+  "hub": [
+   0.0,
+   0.335,
+   -0.58
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.0795,
+   0.047
+  ]
+ },
+ "wheel_rear": {
+  "hub": [
+   0.0,
+   0.335,
+   0.4
+  ],
+  "r": 0.3355,
+  "plane_x": 0.0,
+  "ring_d_dx": [
+   0.262,
+   0.337,
+   0.016
+  ],
+  "spokes_dmin_dx": [
+   0.012,
+   0.036
+  ],
+  "core_d_dx": [
+   0.072,
+   0.0635
+  ]
+ },
+ "bb": [
+  0.0,
+  0.265,
+  0.0
+ ],
+ "cranks": [],
+ "chainring": {
+  "x_range": [
+   0.0385,
+   0.0495
+  ],
+  "r": 0.102
+ },
+ "chainset": [
+  {
+   "x_range": [
+    0.0385,
+    0.0495
+   ],
+   "r": 0.102
+  },
+  {
+   "x_range": [
+    0.055,
+    0.1
+   ],
+   "r": 0.195
+  },
+  {
+   "x_range": [
+    -0.1,
+    -0.055
+   ],
+   "r": 0.195
+  }
+ ],
+ "saddle": {
+  "sit": [
+   0.0,
+   0.956,
+   0.27
+  ],
+  "nose_top": [
+   0.0,
+   0.951,
+   0.072
+  ],
+  "tail_top": [
+   0.0,
+   0.966,
+   0.338
+  ],
+  "top_y": 0.96,
+  "width": 0.06
+ },
+ "seatpost": {
+  "point": [
+   0.0,
+   0.7445,
+   0.142
+  ],
+  "dir_up": [
+   0.0,
+   0.959,
+   0.284
+  ],
+  "radius": 0.0136,
+  "exposed": 0.1548,
+  "saddle_box": {
+   "y_min": 0.899,
+   "z_min": -0.05,
+   "x_max": 0.085
+  }
+ },
+ "grips": {
+  "hood_right": [
+   0.2015,
+   0.884,
+   -0.5767
+  ],
+  "hood_left": [
+   -0.2015,
+   0.884,
+   -0.5767
+  ],
+  "tops_right": [
+   0.1,
+   0.86,
+   -0.4767
+  ],
+  "tops_left": [
+   -0.1,
+   0.86,
+   -0.4767
+  ],
+  "drops_right": [
+   0.2055,
+   0.748,
+   -0.5117
+  ],
+  "drops_left": [
+   -0.2055,
+   0.748,
+   -0.5117
+  ],
+  "bar_clamp": [
+   0.0,
+   0.86,
+   -0.4767
+  ]
+ },
+ "standover": [
+  0.0,
+  0.781,
+  -0.128
+ ],
+ "head_top": [
+  0.0,
+  0.82,
+  -0.385
+ ],
+ "steer_dir_up": [
+  0.0,
+  0.956,
+  0.292
+ ],
+ "albedo": "rb_road.png",
+ "orm": "rb_road_orm.png",
+ "paint_uv": [
+  [
+   0.01171875,
+   0.01171875,
+   0.05078125,
+   0.05078125
+  ],
+  [
+   0.0,
+   0.15625,
+   1.0,
+   0.28125
+  ]
+ ],
+ "parts_uv2": true,
+ "triangles": 19396
+}

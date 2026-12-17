@@ -1,0 +1,276 @@
+{
+ "sprites": {
+  "sitka_0": [
+   58,
+   124
+  ],
+  "sitka_1": [
+   51,
+   125
+  ],
+  "sitka_2": [
+   59,
+   125
+  ],
+  "norway_0": [
+   98,
+   126
+  ],
+  "norway_1": [
+   88,
+   126
+  ],
+  "norway_2": [
+   98,
+   126
+  ],
+  "scots_0": [
+   67,
+   116
+  ],
+  "scots_1": [
+   79,
+   117
+  ],
+  "scots_2": [
+   63,
+   117
+  ],
+  "larch_0": [
+   76,
+   123
+  ],
+  "larch_1": [
+   77,
+   125
+  ],
+  "larch_2": [
+   76,
+   124
+  ],
+  "youngspruce_0": [
+   48,
+   62
+  ],
+  "youngspruce_1": [
+   46,
+   61
+  ],
+  "youngspruce_2": [
+   42,
+   62
+  ],
+  "youngspruce_3": [
+   52,
+   62
+  ],
+  "youngspruce_4": [
+   44,
+   63
+  ],
+  "fir2m_0": [
+   44,
+   62
+  ],
+  "fir2m_1": [
+   42,
+   62
+  ],
+  "fir2m_2": [
+   43,
+   62
+  ],
+  "fir2m_3": [
+   42,
+   62
+  ],
+  "fir2m_4": [
+   38,
+   62
+  ],
+  "fir2m_5": [
+   41,
+   62
+  ],
+  "fir2m_6": [
+   42,
+   63
+  ],
+  "fir2m_7": [
+   44,
+   63
+  ],
+  "fir1m_0": [
+   21,
+   28
+  ],
+  "fir1m_1": [
+   19,
+   27
+  ],
+  "fir1m_2": [
+   19,
+   28
+  ],
+  "fir1m_3": [
+   18,
+   28
+  ],
+  "fir1m_4": [
+   19,
+   28
+  ],
+  "fir1m_5": [
+   19,
+   28
+  ],
+  "fir1m_6": [
+   19,
+   28
+  ],
+  "fir1m_7": [
+   19,
+   28
+  ],
+  "netted_0": [
+   24,
+   60
+  ],
+  "netted_1": [
+   23,
+   60
+  ],
+  "netted_2": [
+   25,
+   60
+  ],
+  "netted_3": [
+   23,
+   60
+  ],
+  "stump_0": [
+   22,
+   24
+  ],
+  "stump_1": [
+   22,
+   25
+  ],
+  "stump_2": [
+   24,
+   25
+  ],
+  "stump_3": [
+   22,
+   26
+  ],
+  "stump_4": [
+   22,
+   25
+  ],
+  "stump_5": [
+   25,
+   24
+  ],
+  "stump_6": [
+   22,
+   25
+  ],
+  "stump_7": [
+   22,
+   26
+  ],
+  "xsign_0": [
+   48,
+   59
+  ],
+  "xsign_1": [
+   40,
+   59
+  ],
+  "xsign_2": [
+   38,
+   56
+  ],
+  "xsign_3": [
+   42,
+   58
+  ]
+ },
+ "species": {
+  "sitka": [
+   "sitka_0",
+   "sitka_1",
+   "sitka_2"
+  ],
+  "norway": [
+   "norway_0",
+   "norway_1",
+   "norway_2"
+  ],
+  "scots": [
+   "scots_0",
+   "scots_1",
+   "scots_2"
+  ],
+  "larch": [
+   "larch_0",
+   "larch_1",
+   "larch_2"
+  ],
+  "youngspruce": [
+   "youngspruce_0",
+   "youngspruce_1",
+   "youngspruce_2",
+   "youngspruce_3",
+   "youngspruce_4"
+  ],
+  "fir2m": [
+   "fir2m_0",
+   "fir2m_1",
+   "fir2m_2",
+   "fir2m_3",
+   "fir2m_4",
+   "fir2m_5",
+   "fir2m_6",
+   "fir2m_7"
+  ],
+  "fir1m": [
+   "fir1m_0",
+   "fir1m_1",
+   "fir1m_2",
+   "fir1m_3",
+   "fir1m_4",
+   "fir1m_5",
+   "fir1m_6",
+   "fir1m_7"
+  ],
+  "netted": [
+   "netted_0",
+   "netted_1",
+   "netted_2",
+   "netted_3"
+  ],
+  "stump": [
+   "stump_0",
+   "stump_1",
+   "stump_2",
+   "stump_3",
+   "stump_4",
+   "stump_5",
+   "stump_6",
+   "stump_7"
+  ],
+  "xsign": [
+   "xsign_0",
+   "xsign_1",
+   "xsign_2",
+   "xsign_3"
+  ]
+ },
+ "seasonal": {
+  "larch_0": 3,
+  "larch_1": 3,
+  "larch_2": 3
+ }
+}

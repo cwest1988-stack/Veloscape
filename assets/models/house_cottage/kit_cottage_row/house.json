@@ -1,0 +1,52 @@
+{
+ "kind": "cottage",
+ "family": "cottage_row",
+ "role": "mid",
+ "width": 5.2,
+ "depth": 6.22,
+ "height": 8.201,
+ "doors": [
+  -1.4500000000000002
+ ],
+ "front": 0.8,
+ "units": 1,
+ "name": "kit_cottage_row",
+ "kit": true,
+ "triangles": 612,
+ "far_triangles": 60,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   9,
+   8,
+   6,
+   9,
+   8,
+   4
+  ],
+  "roofs": [
+   4,
+   2,
+   0,
+   4
+  ],
+  "second": [
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

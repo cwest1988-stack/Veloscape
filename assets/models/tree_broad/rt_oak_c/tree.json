@@ -1,0 +1,11 @@
+{
+ "name": "rt_oak_c",
+ "species": "oak",
+ "slot": "tree_broad",
+ "height": 13.51,
+ "spread": 16.52,
+ "triangles": 7494,
+ "far_triangles": 480,
+ "cards": 1575,
+ "source": "tools/blender/tree_kit.py"
+}

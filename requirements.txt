@@ -1,0 +1,3 @@
+-r builder/requirements.txt
+-r bridge/requirements.txt
+trimesh>=4.0

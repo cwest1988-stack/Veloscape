@@ -1,0 +1,46 @@
+# 5 Dec 2026 PixelLab batch 2 (pending)
+bollard 7b772635-92b5-4ce9-a56a-8d847b02a0e1
+lampbox 3edc8e60-1f9a-41db-acb2-06fc10d11205
+stile 6381b775-57a7-42b7-ab9a-837543a06b8d
+milestone c860d140-b879-4ea4-a983-aa67407b25f7
+picnic 9664d7b4-e598-46b7-8e52-e6f5628e483a
+barrier 69269ea0-760f-424d-aa2b-774fd7405bde
+porttl 816f23aa-a3e8-4fc6-98bc-f47f42308578
+chevron 14b1a7a1-e48a-4a11-bc2b-2346e7eab4c3
+# Meshy batch 2 (started): busshelter trafficlight belisha giveway angus tractor silage speedcam
+# Meshy batch 3 (started): bollard lampbox stile milestone picnic barrier porttl chevron
+# 5 Dec 2026 PixelLab batch 4 (pending)
+strawbale 8a062c42-862e-4911-8847-8b585bcdaada
+dogbin 54c01d01-2016-4fef-bf87-11b267432192
+logpile 3a3d5792-7405-4caa-9429-81fe1863311e
+railfence 29676673-47b1-455e-a513-d310aac19905
+wheeliebin 590e547b-f80a-49c9-ab98-5dcaa6e4b8f0
+car cde6bfaf-8695-4a7b-8d7e-8e9790740d77
+planter 2e54cda5-bd6b-45a7-bfc2-e562e30fd284
+boulder 6217547b-4c04-4a00-a039-a8f44b37867d
+# Meshy batch 4 (started): strawbale dogbin logpile railfence wheeliebin planter boulder boulder2 (car not used: the game's cars are already the owner's pixel cars)
+# 5 Dec 2026 PixelLab batch 5
+fieldgate 05836901-0eaa-4236-9421-d3e6ec3babfd (index 2)
+eggstall 10d7b228-aec9-4713-bd5e-ee1375fd237b (index 0)
+pheasant 2a778980-c338-41af-9419-bd2cb093c493 (index 3)
+# Meshy batch 5 (started): fieldgate eggstall pheasant
+# 5 Dec 2026 PixelLab batch 6 (picked: horse 2, pubsign 0, rwsign 1, memorial 0)
+horse eda5ff7d-d8fb-4628-b57d-8756a23c1c10
+pubsign 173ab811-d883-4305-ac5b-5cead477f54e
+rwsign 5599c18e-b186-47b6-b7ff-417fe991d561
+memorial 19679a0f-2862-40b9-b019-c8328ef098d3
+# drain: no PixelLab / Meshy, the old meshy_gully_drain re-baked by px_bake (px_drain)
+# Meshy batch 6 (started): horse pubsign rwsign memorial
+
+# 5 Dec 2026 - conifer forest + Christmas tree farm (trees/cand/<name>)
+542593cb-79ac-4e26-bd12-3140762249bf  sitka 128 x4
+c61b8c17-2b24-478f-ac55-99f510424455  scots 128 x4
+cf053139-4007-472a-a107-a8a0f44b391d  norway 128 x4
+d14a7177-021c-4131-b9ba-53926dd39fc3  larch 128 x4
+8a40553c-1d17-4103-88d5-65a249a59443  youngspruce 64 x16
+fcd641b5-38b3-4475-bab8-b8f738a8f6c1  fir2m 64 x16
+70c6e9ce-98d4-4799-ba0f-0c39fe6318f4  fir1m 32 x64
+2b80c30a-c5e0-46f3-a89e-4b93ee58f72c  netted 64 x16
+2767d3f1-3d23-4020-ae51-149dcb74994d  stump 32 x64
+fd27d2a8-380d-4f08-a38a-61547fb99e58  xsign 64 x16
+2f9c3297-d666-40ca-a75d-7a1cda317e3a  flyagaric 32 x64 (flowers/cand)

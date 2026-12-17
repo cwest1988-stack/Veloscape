@@ -1,0 +1,47 @@
+{
+ "label": "Kinesis Aithein",
+ "front": "-x",
+ "post": "round",
+ "cut_cockpit": false,
+ "cut_seat": false,
+ "albedo": "albedo.jpg",
+ "mr": "mr.jpg",
+ "marks": {
+  "bb": [
+   0.1,
+   0.05
+  ],
+  "rear_axle": [
+   0.846,
+   0.2
+  ],
+  "front_axle": [
+   -0.93,
+   0.143
+  ],
+  "head_top": [
+   -0.587,
+   1.041
+  ],
+  "head_bottom": [
+   -0.673,
+   0.758
+  ],
+  "seat_top": [
+   0.372,
+   1.033
+  ],
+  "seat_low": [
+   0.167,
+   0.302
+  ]
+ },
+ "trim": [
+  [
+   0.875,
+   0.1,
+   0.97,
+   0.19
+  ]
+ ]
+}

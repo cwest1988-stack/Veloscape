@@ -1,0 +1,39 @@
+{
+ "label": "Canyon Endurace",
+ "front": "-x",
+ "post": "round",
+ "cut_cockpit": true,
+ "cut_seat": true,
+ "albedo": "albedo.jpg",
+ "mr": "mr.jpg",
+ "marks": {
+  "bb": [
+   0.206,
+   0.05
+  ],
+  "rear_axle": [
+   0.921,
+   0.171
+  ],
+  "front_axle": [
+   -0.806,
+   0.157
+  ],
+  "head_top": [
+   -0.489,
+   1.023
+  ],
+  "head_bottom": [
+   -0.571,
+   0.76
+  ],
+  "seat_top": [
+   0.423,
+   0.903
+  ],
+  "seat_low": [
+   0.274,
+   0.365
+  ]
+ }
+}

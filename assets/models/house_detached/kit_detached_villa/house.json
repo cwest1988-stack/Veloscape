@@ -1,0 +1,48 @@
+{
+ "kind": "detached",
+ "family": "villa",
+ "role": "single",
+ "width": 9.4,
+ "depth": 9.87,
+ "height": 10.538,
+ "doors": [
+  0.0
+ ],
+ "front": 7.0,
+ "units": 1,
+ "garage": false,
+ "name": "kit_detached_villa",
+ "kit": true,
+ "triangles": 2174,
+ "far_triangles": 152,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   1,
+   6,
+   4
+  ],
+  "roofs": [
+   2
+  ],
+  "second": [
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

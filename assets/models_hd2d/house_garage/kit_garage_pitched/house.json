@@ -1,0 +1,42 @@
+{
+ "kind": "garage",
+ "family": "pitched",
+ "role": "garage",
+ "width": 3.1,
+ "depth": 5.8,
+ "height": 3.295,
+ "doors": [],
+ "front": 0.0,
+ "units": 1,
+ "name": "kit_garage_pitched",
+ "kit": true,
+ "triangles": 200,
+ "far_triangles": 24,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   2,
+   3
+  ],
+  "roofs": [
+   1,
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

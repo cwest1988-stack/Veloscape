@@ -1,0 +1,417 @@
+{
+ "ppm": 32,
+ "classes": [
+  "hole",
+  "leaf",
+  "twig",
+  "spot",
+  "ivy",
+  "grass",
+  "nettle",
+  "umbel",
+  "stem",
+  "bramble_leaf",
+  "bramble_cane",
+  "bramble_fruit",
+  "pink",
+  "yellow",
+  "white",
+  "outline"
+ ],
+ "palettes": [
+  "hole",
+  "hawthorn",
+  "hazel",
+  "maple",
+  "holly",
+  "ivy",
+  "twig",
+  "privet",
+  "spot",
+  "grass",
+  "nettle",
+  "umbel",
+  "stem",
+  "bramble_leaf",
+  "bramble_cane",
+  "bramble_fruit",
+  "pink",
+  "yellow",
+  "white",
+  "outline",
+  "dead",
+  "blossom_hazel"
+ ],
+ "months": [
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+  "Jan",
+  "Feb"
+ ],
+ "cards": [
+  {
+   "name": "cow_parsley_0",
+   "kind": "umbel",
+   "x": 0,
+   "y": 0,
+   "w": 22,
+   "h": 32
+  },
+  {
+   "name": "cow_parsley_1",
+   "kind": "umbel",
+   "x": 23,
+   "y": 0,
+   "w": 22,
+   "h": 32
+  },
+  {
+   "name": "cow_parsley_2",
+   "kind": "umbel",
+   "x": 46,
+   "y": 0,
+   "w": 22,
+   "h": 32
+  },
+  {
+   "name": "spray_0",
+   "kind": "spray",
+   "x": 69,
+   "y": 0,
+   "w": 14,
+   "h": 28
+  },
+  {
+   "name": "spray_1",
+   "kind": "spray",
+   "x": 84,
+   "y": 0,
+   "w": 14,
+   "h": 28
+  },
+  {
+   "name": "spray_3",
+   "kind": "spray",
+   "x": 99,
+   "y": 0,
+   "w": 14,
+   "h": 28
+  },
+  {
+   "name": "bramble_0",
+   "kind": "bramble",
+   "x": 114,
+   "y": 0,
+   "w": 40,
+   "h": 26
+  },
+  {
+   "name": "bramble_1",
+   "kind": "bramble",
+   "x": 155,
+   "y": 0,
+   "w": 40,
+   "h": 26
+  },
+  {
+   "name": "bramble_2",
+   "kind": "bramble",
+   "x": 196,
+   "y": 0,
+   "w": 40,
+   "h": 26
+  },
+  {
+   "name": "clump_0",
+   "kind": "clump",
+   "x": 237,
+   "y": 0,
+   "w": 26,
+   "h": 24
+  },
+  {
+   "name": "clump_5",
+   "kind": "clump",
+   "x": 264,
+   "y": 0,
+   "w": 28,
+   "h": 24
+  },
+  {
+   "name": "clump_hz_0",
+   "kind": "clump",
+   "x": 293,
+   "y": 0,
+   "w": 28,
+   "h": 24
+  },
+  {
+   "name": "clump_hz_1",
+   "kind": "clump",
+   "x": 322,
+   "y": 0,
+   "w": 28,
+   "h": 24
+  },
+  {
+   "name": "clump_hz_2",
+   "kind": "clump",
+   "x": 351,
+   "y": 0,
+   "w": 28,
+   "h": 24
+  },
+  {
+   "name": "spray_2",
+   "kind": "spray",
+   "x": 380,
+   "y": 0,
+   "w": 14,
+   "h": 24
+  },
+  {
+   "name": "spray_4",
+   "kind": "spray",
+   "x": 395,
+   "y": 0,
+   "w": 14,
+   "h": 24
+  },
+  {
+   "name": "clump_1",
+   "kind": "clump",
+   "x": 410,
+   "y": 0,
+   "w": 24,
+   "h": 22
+  },
+  {
+   "name": "clump_2",
+   "kind": "clump",
+   "x": 435,
+   "y": 0,
+   "w": 28,
+   "h": 22
+  },
+  {
+   "name": "clump_3",
+   "kind": "clump",
+   "x": 464,
+   "y": 0,
+   "w": 26,
+   "h": 22
+  },
+  {
+   "name": "nettle_0",
+   "kind": "nettle",
+   "x": 491,
+   "y": 0,
+   "w": 14,
+   "h": 22
+  },
+  {
+   "name": "nettle_1",
+   "kind": "nettle",
+   "x": 0,
+   "y": 33,
+   "w": 14,
+   "h": 22
+  },
+  {
+   "name": "nettle_2",
+   "kind": "nettle",
+   "x": 15,
+   "y": 33,
+   "w": 14,
+   "h": 22
+  },
+  {
+   "name": "clump_4",
+   "kind": "clump",
+   "x": 30,
+   "y": 33,
+   "w": 24,
+   "h": 20
+  },
+  {
+   "name": "side_0",
+   "kind": "side",
+   "x": 55,
+   "y": 33,
+   "w": 22,
+   "h": 20
+  },
+  {
+   "name": "side_1",
+   "kind": "side",
+   "x": 78,
+   "y": 33,
+   "w": 22,
+   "h": 20
+  },
+  {
+   "name": "side_2",
+   "kind": "side",
+   "x": 101,
+   "y": 33,
+   "w": 22,
+   "h": 20
+  },
+  {
+   "name": "side_3",
+   "kind": "side",
+   "x": 124,
+   "y": 33,
+   "w": 22,
+   "h": 20
+  },
+  {
+   "name": "grass_long_1",
+   "kind": "grass",
+   "x": 147,
+   "y": 33,
+   "w": 18,
+   "h": 20
+  },
+  {
+   "name": "grass_long_2",
+   "kind": "grass",
+   "x": 166,
+   "y": 33,
+   "w": 18,
+   "h": 20
+  },
+  {
+   "name": "grass_long_0",
+   "kind": "grass",
+   "x": 185,
+   "y": 33,
+   "w": 18,
+   "h": 16
+  },
+  {
+   "name": "grass_long_3",
+   "kind": "grass",
+   "x": 204,
+   "y": 33,
+   "w": 18,
+   "h": 16
+  },
+  {
+   "name": "flowers_pink",
+   "kind": "flowers",
+   "x": 223,
+   "y": 33,
+   "w": 14,
+   "h": 16
+  },
+  {
+   "name": "flowers_yellow",
+   "kind": "flowers",
+   "x": 238,
+   "y": 33,
+   "w": 14,
+   "h": 16
+  },
+  {
+   "name": "flowers_white",
+   "kind": "flowers",
+   "x": 253,
+   "y": 33,
+   "w": 14,
+   "h": 16
+  },
+  {
+   "name": "trimmed_0",
+   "kind": "trimmed",
+   "x": 268,
+   "y": 33,
+   "w": 30,
+   "h": 14
+  },
+  {
+   "name": "trimmed_1",
+   "kind": "trimmed",
+   "x": 299,
+   "y": 33,
+   "w": 30,
+   "h": 14
+  },
+  {
+   "name": "trimmed_2",
+   "kind": "trimmed",
+   "x": 330,
+   "y": 33,
+   "w": 30,
+   "h": 14
+  },
+  {
+   "name": "grass_mid_0",
+   "kind": "grass",
+   "x": 361,
+   "y": 33,
+   "w": 14,
+   "h": 11
+  },
+  {
+   "name": "grass_mid_1",
+   "kind": "grass",
+   "x": 376,
+   "y": 33,
+   "w": 14,
+   "h": 11
+  },
+  {
+   "name": "grass_mid_2",
+   "kind": "grass",
+   "x": 391,
+   "y": 33,
+   "w": 14,
+   "h": 11
+  },
+  {
+   "name": "privet_0",
+   "kind": "privet",
+   "x": 406,
+   "y": 33,
+   "w": 20,
+   "h": 10
+  },
+  {
+   "name": "privet_1",
+   "kind": "privet",
+   "x": 427,
+   "y": 33,
+   "w": 20,
+   "h": 10
+  },
+  {
+   "name": "privet_2",
+   "kind": "privet",
+   "x": 448,
+   "y": 33,
+   "w": 20,
+   "h": 10
+  },
+  {
+   "name": "privet_3",
+   "kind": "privet",
+   "x": 469,
+   "y": 33,
+   "w": 20,
+   "h": 10
+  }
+ ],
+ "tile_texels": 64,
+ "atlas": 512,
+ "tool": "tools/make_hedge_pixel_art.py",
+ "seed": 29112026
+}

@@ -1,0 +1,19 @@
+{
+  // The web build's host: a Worker that serves release/web out of an R2 bucket.
+  // Deploy from this folder: npx wrangler deploy
+  "name": "veloscape-web",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "veloscape-web" }
+  ],
+  // Cloudflare Access (Zero Trust) for the workers.dev address. Until both are filled in, src/worker.js
+  // answers every request with 403. ACCESS_TEAM_DOMAIN = "<team>.cloudflareaccess.com", ACCESS_AUD = the
+  // Access application's Audience (AUD) tag.
+  "vars": {
+    "ACCESS_TEAM_DOMAIN": "jolly-silence-f1f4.cloudflareaccess.com",
+    "ACCESS_AUD": "fff0083ef518fdc51fa0a760da0b23fbf8bc1e25de86540cfb2effc24bacb4bc"
+  }
+}

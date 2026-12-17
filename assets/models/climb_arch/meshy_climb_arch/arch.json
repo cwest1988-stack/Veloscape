@@ -1,0 +1,29 @@
+{
+ "about": "tools/make_climb_arch.py; unit fit; +Z = the decorated side, towards the rider",
+ "opening_half": 0.2542,
+ "opening_h": 0.5028,
+ "height": 0.6573,
+ "banner": {
+  "x0": -0.2537,
+  "x1": 0.2476,
+  "y0": 0.5013,
+  "y1": 0.648,
+  "z": 0.0695
+ },
+ "boards": [
+  {
+   "x0": -0.4205,
+   "x1": -0.2671,
+   "y0": 0.1503,
+   "y1": 0.3509,
+   "z": 0.086
+  },
+  {
+   "x0": 0.2681,
+   "x1": 0.4205,
+   "y0": 0.1503,
+   "y1": 0.3509,
+   "z": 0.086
+  }
+ ]
+}

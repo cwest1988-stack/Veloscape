@@ -1,0 +1,48 @@
+{
+ "kind": "detached",
+ "family": "1990s",
+ "role": "single",
+ "width": 8.6,
+ "depth": 9.7,
+ "height": 9.041,
+ "doors": [
+  0.9000000000000004
+ ],
+ "front": 6.0,
+ "units": 1,
+ "garage": true,
+ "name": "kit_detached_1990s",
+ "kit": true,
+ "triangles": 1357,
+ "far_triangles": 119,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   0,
+   2,
+   6
+  ],
+  "roofs": [
+   1,
+   3
+  ],
+  "second": [
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}

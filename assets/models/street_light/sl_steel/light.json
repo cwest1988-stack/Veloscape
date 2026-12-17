@@ -1,0 +1,17 @@
+{
+ "style": "steel",
+ "areas": [
+  "town"
+ ],
+ "name": "sl_steel",
+ "height": 8.46,
+ "reach": 2.017,
+ "arm": [
+  1.0,
+  0.0,
+  0.0
+ ],
+ "triangles": 700,
+ "far_triangles": 268,
+ "source": "tools/blender/street_lights.py"
+}

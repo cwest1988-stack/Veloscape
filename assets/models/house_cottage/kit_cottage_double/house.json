@@ -1,0 +1,52 @@
+{
+ "kind": "cottage",
+ "family": "cottage_double",
+ "role": "single",
+ "width": 8.2,
+ "depth": 6.45,
+ "height": 8.301,
+ "doors": [
+  0.0
+ ],
+ "front": 1.8,
+ "units": 1,
+ "garage": false,
+ "name": "kit_cottage_double",
+ "kit": true,
+ "triangles": 1792,
+ "far_triangles": 102,
+ "parts": [
+  "wall",
+  "roof",
+  "trim",
+  "glass",
+  "door",
+  "dark",
+  "accent",
+  "pot",
+  "garage_door",
+  "second",
+  "paving",
+  "plinth",
+  "stone"
+ ],
+ "finishes": {
+  "walls": [
+   9,
+   6,
+   8,
+   9,
+   1
+  ],
+  "roofs": [
+   4,
+   2,
+   4,
+   0
+  ],
+  "second": [
+   3
+  ]
+ },
+ "source": "tools/blender/house_kit.py"
+}
