@@ -339,7 +339,7 @@ func apply(lib: MeshLib) -> void:
 			var mesh := v[key] as ArrayMesh
 			for si in mesh.get_surface_count():
 				var sm := mesh.surface_get_material(si) as ShaderMaterial
-				if sm != null and sm.shader == SCAN_SHADER and float(sm.get_shader_parameter("alpha_cut")) > 0.0:
+				if sm != null and sm.shader == SCAN_SHADER and sm.get_shader_parameter("alpha_cut") != null and float(sm.get_shader_parameter("alpha_cut")) > 0.0:
 					# The Retro World oaks mark their BARK as alpha-blended too (owner, 15 Nov 2026: "some
 					# autumn trees dont have trunks and branches and are just leaves": the trunk took the
 					# autumn colour and fell with the leaves). A texture with next to no transparent
