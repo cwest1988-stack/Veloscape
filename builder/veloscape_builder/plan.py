@@ -33,6 +33,14 @@ Nothing here comes from map data except where the villages and towns are (OSM bu
 3. Details: field gates (some open), stiles with public-footpath fingerposts, post boxes, grit
    bins at steep junctions, livestock, snow poles, warning signs. See place_gates / props.
 
+4. British worlds (regions, backlog V-011, docs/british_regions.md S3): the building region of each
+   sample decides the moor line, whether a wood can grow, and the boundary and the stock behind it by
+   height: hedges below the region's hedge line, walls in its stone above its wall line, ditches in the
+   Fens, no drystone walls at all where the region has none. Each field stretch and moor run then draws
+   from its own seeded stream (not the plan's one stream), so changing one region's values changes the
+   boundaries in that region and at most one stretch beyond it. Without regions (not British) every
+   rule and every draw is exactly as before.
+
 The plan is route-wide (per 2 m route sample, per side), so every terrain tile agrees on it.
 """
 from __future__ import annotations
@@ -77,6 +85,7 @@ MIN_SETTING = 400.0      # m: shortest run of lane / farmland / moor (woods MIN_
 MIN_WOOD = 300.0
 MOOR_HYST = 8.0          # m of height either side of the upland line before the road counts as moor
 MOOR_FRINGE = 250.0      # m of walled rough pasture before / after open moor
+UPLAND_SHEEP = 0.85      # British worlds: sheep share of grazing above arable_max at the moor line (cattle the rest)
 WOOD_RAMP = 150.0        # m over which hedgerow trees thicken towards a wood
 WOOD_TAPER = 60.0        # m over which a wood's depth closes in at its ends
 VILLAGE_FRINGE = 250.0   # m outside a village with scattered houses
@@ -116,9 +125,34 @@ def _runs(mask):
     return list(zip(d[::2], d[1::2]))
 
 
+def band(lo, hi, x):
+    """smoothstep(lo, hi, x) that also takes lo == hi (a region whose hedge line is its wall line, S4: a step at
+    that height, 0 below and 1 from it). noise.smoothstep divides by hi - lo."""
+    lo = np.asarray(lo, np.float64)
+    hi = np.asarray(hi, np.float64)
+    x = np.asarray(x, np.float64)
+    w = hi - lo
+    t = np.where(w > 1e-6, np.clip((x - lo) / np.where(w > 1e-6, w, 1.0), 0.0, 1.0), (x >= lo).astype(np.float64))
+    out = t * t * (3 - 2 * t)
+    return float(out) if out.ndim == 0 else out
+
+
+def _pick_u(p, u: float) -> int:
+    """Weighted pick from weights p with one uniform u drawn beforehand (the British rules draw first and compare
+    after, so a stretch always takes the same number of draws whatever the region's weights)."""
+    p = np.asarray(p, np.float64)
+    c = np.cumsum(p) / float(p.sum())
+    return int(min(np.searchsorted(c, u, side="right"), len(p) - 1))
+
+
 class RoadsidePlan:
     SPACING = SPACING
-    def __init__(self, route, seed: int, style: str, upland_m: float, osm_buildings=(), log=print, cover=None, water=None):
+    def __init__(self, route, seed: int, style: str, upland_m: float, osm_buildings=(), log=print, cover=None, water=None,
+                 regions=None):
+        """regions (British worlds only; None = everything exactly as before): {"idx": region index per route sample
+        (regions.RegionGrid.region_at), "table": regions.RegionTable, "grid": the world's RegionGrid, "moor_line": m per
+        sample (the region's blurred moor line, or upland_m everywhere when --upland was given)}. upland_m stays a
+        number for old readers: the median of the moor line in a British world."""
         self.route = route
         self.seed = seed
         self.style = style
@@ -126,6 +160,11 @@ class RoadsidePlan:
         self.log = log
         n = route.n
         self.rng = np.random.default_rng([seed & 0xFFFFFFFF, 0xB0DA])
+        self.regions = regions
+        self.region_walls = None    # (British) the region's own `walls` per sample (scatter: no walls where it is 0)
+        self._bank = None           # (British) samples whose stretch has the region's "bank" lowland (Cornish hedges)
+        if regions is not None:
+            self._region_rules()
         self.town = self._town_mask(osm_buildings)
         self.town_side = self._town_sides(osm_buildings)   # (2, n): built-up on that side (houses there)
         self.urban_open, self.sea_side = self._urban_sides(cover, water)   # (2, n): town park / seafront, sea beside
@@ -149,6 +188,39 @@ class RoadsidePlan:
         self._report()
 
     # -- inputs -------------------------------------------------------------------
+    def _region_rules(self):
+        """Per-sample region values the British rules read (S3): the blurred height limits (they blend over ~3 km at
+        a region edge, regions.RegionGrid.rule) and, for the categorical ones (walls, lowland, stock ...), the record
+        of the sample's own region. A sample without a region (none in a British world's grid, which gives the sea and
+        the borders a national record) takes its nearest neighbour's."""
+        reg = self.regions
+        route = self.route
+        grid, table = reg["grid"], reg["table"]
+        idx = np.asarray(reg["idx"], np.int64).ravel()
+        if len(idx) != route.n:
+            raise ValueError("plan regions: one region index per route sample is needed")
+        ok = np.flatnonzero(idx >= 0)
+        if not len(ok):
+            raise ValueError("plan regions: no route sample has a region (not a British world)")
+        if len(ok) < len(idx):
+            at = np.arange(len(idx))
+            pos = np.searchsorted(ok, at)
+            after = ok[np.minimum(pos, len(ok) - 1)]
+            before = ok[np.maximum(pos - 1, 0)]
+            idx = idx[np.where(np.abs(before - at) <= np.abs(after - at), before, after)]
+        self._ridx = idx
+        self.table = table
+        self.moor_line = np.asarray(reg["moor_line"], np.float64).ravel()
+        x, z = np.asarray(route.x, np.float64), np.asarray(route.z, np.float64)
+        self._lim = {f: grid.rule(f, x, z).astype(np.float64)
+                     for f in ("hedge_top", "wall_from", "ditch_below", "tree_limit", "arable_max", "woodland")}
+        safe = np.maximum(idx, 0)
+        self.region_walls = np.where(idx >= 0, table.vector("walls")[safe], 0.0)
+
+    def _rec(self, i):
+        """The region record at route sample i (British worlds)."""
+        return self.table.regions[int(self._ridx[int(np.clip(i, 0, len(self._ridx) - 1))])]
+
     def _town_mask(self, buildings) -> np.ndarray:
         route = self.route
         if not len(buildings):
@@ -314,15 +386,27 @@ class RoadsidePlan:
         route = self.route
         n = route.n
         rng = self.rng
-        # Moor: above the upland line, with hysteresis and a minimum length.
+        gb = self.regions is not None
+        # Moor: above the upland line, with hysteresis and a minimum length. British worlds: the moor line of the
+        # region at each sample (S3; North Pennines 400 m, Cornwall 230 m ...), not one height for the whole route.
         moor = np.zeros(n, bool)
-        on = self.h[0] > self.upland_m
-        for i in range(n):
-            if on and self.h[i] < self.upland_m - MOOR_HYST:
-                on = False
-            elif not on and self.h[i] > self.upland_m + MOOR_HYST:
-                on = True
-            moor[i] = on
+        if gb:
+            ml = self.moor_line
+            on = bool(self.h[0] > ml[0])
+            for i in range(n):
+                if on and self.h[i] < ml[i] - MOOR_HYST:
+                    on = False
+                elif not on and self.h[i] > ml[i] + MOOR_HYST:
+                    on = True
+                moor[i] = on
+        else:
+            on = self.h[0] > self.upland_m
+            for i in range(n):
+                if on and self.h[i] < self.upland_m - MOOR_HYST:
+                    on = False
+                elif not on and self.h[i] > self.upland_m + MOOR_HYST:
+                    on = True
+                moor[i] = on
         moor = self._min_len(moor, MIN_SETTING) & ~self.town
         self.moor = moor
         # The rest of the country in blocks of 500-1200 m: lane, farmland or wood.
@@ -335,6 +419,9 @@ class RoadsidePlan:
             breaks.append(i)
         if len(breaks) > 2 and n - 1 - breaks[-2] < MIN_SETTING / SPACING:
             breaks.pop(-2)
+        if gb:
+            self._setting_blocks(st, breaks, near_town)
+            breaks = []                         # (done)
         prev = None
         for a, b in zip(breaks[:-1], breaks[1:]):
             g = float(self.g_local[a:b].mean())
@@ -370,19 +457,64 @@ class RoadsidePlan:
         self.setting = st
         self.forest = st == WOOD
 
+    def _setting_blocks(self, st, breaks, near_town):
+        """British worlds: the lane / farmland / wood blocks, from the plan's main stream as before but with four
+        draws a block whatever the weights (S3), so a region's values never shift the draws of the blocks after it.
+        A wood grows only as much as the region's woodland allows, and not at all where the block's road comes
+        within 30 m of the tree limit. A block that keeps its neighbour's setting compares with that neighbour's own
+        pick, not with what it kept in turn, so a change never runs on along the route."""
+        rng = self.rng
+        wood_m = self._lim["woodland"]
+        tl = self._lim["tree_limit"]
+        prev = None
+        for a, b in zip(breaks[:-1], breaks[1:]):
+            g = float(self.g_local[a:b].mean())
+            glong = float(self.g_long[a:b].mean())
+            steady = float(self.steady[a:b].mean())
+            hrel = float(self.hrel[a:b].mean())
+            flat = 1.0 - smoothstep(1.5, 4.0, g)
+            low = max(1.0 - smoothstep(0.25, 0.7, hrel), 0.8 if self.h[a:b].mean() < 120 else 0.0)
+            rolling = smoothstep(1.5, 4.0, g) * (1.0 - smoothstep(8.0, 12.0, g))
+            shallow_long = smoothstep(1.4, 2.6, glong) * (1.0 - smoothstep(5.5, 8.0, glong)) * steady
+            wood = (0.08 + 2.6 * shallow_long) * float(wood_m[a:b + 1].mean())
+            if (self.h[a:b + 1] >= tl[a:b + 1] - 30.0).any():
+                wood = 0.0                      # no wood up at the tree limit
+            w = {FARM: 0.15 + 1.6 * flat * low + 0.4 * flat,
+                 LANE: 0.25 + 1.0 * rolling + 0.4 * float(near_town[a:b].mean()),
+                 WOOD: wood}
+            keys = list(w)
+            p = np.array([w[k] for k in keys])
+            u = rng.random(4)                   # carry, pick, one-sided wood, which side
+            own = keys[_pick_u(p, u[1])]
+            pick = prev if (prev in w and w[prev] > 0 and w[prev] >= 0.4 * p.max() and u[0] < 0.4) else own
+            st[:, a:b + 1] = pick
+            if pick == WOOD and u[2] < 0.18:     # a wood on one side only
+                other = FARM if w[FARM] > w[LANE] else LANE
+                st[int(u[3] < 0.5), a:b + 1] = other
+            prev = own
+
     # -- 2. boundaries -----------------------------------------------------------------
     def _boundaries(self):
         route = self.route
         n = route.n
         rng = self.rng
         stone = {"stone": 1.0, "brick": 0.35}.get(self.style, 0.6)
+        gb = self.regions is not None
         # Each continuous stretch of moor is either open (cattle grids at its two ends) or walled
         # (more likely where it's steep) - never alternating, which would mean a grid every few
         # hundred metres.
         self.open_moor = np.zeros(n, bool)
         for a, b in _runs(self.moor):
             steep = smoothstep(5.0, 10.0, float(self.g_local[a:b].mean()))
-            walled = rng.random() < (0.05 + 0.35 * steep) * stone
+            if gb:
+                # British: walled intake as often as the region's moor_walls says (none where it has no walls);
+                # each run from its own stream, seeded by where it starts (S3).
+                u = np.random.default_rng([self.seed & 0xFFFFFFFF, 0x300F, int(a)]).random()
+                rec = self._rec((a + b) // 2)
+                p = float(rec["moor_walls"]) * (0.4 + 0.6 * steep) if float(rec["walls"]) > 0 else 0.0
+                walled = u < p
+            else:
+                walled = rng.random() < (0.05 + 0.35 * steep) * stone
             self.open_moor[a:b] = not walled
         # Moor fringe: walled rough pasture just outside open moor.
         fringe = np.zeros(n, bool)
@@ -409,15 +541,31 @@ class RoadsidePlan:
         breaks += list(np.flatnonzero(np.diff(self.open_moor.astype(np.int8)) != 0) + 1)
         breaks = sorted(set(int(b) for b in breaks if 0 <= b < n)) + [n]
         prev = {0: None, 1: None}
+        if gb:
+            self._bank = np.zeros(n, bool)
         for sid, (a, b) in enumerate(zip(breaks[:-1], breaks[1:])):
+            if gb:
+                # British: the stretch's own stream, seeded by its first sample (not its number: a new break
+                # earlier on would renumber every stretch after it), nine draws whatever the region says.
+                srng = np.random.default_rng([self.seed & 0xFFFFFFFF, 0xB0DA, int(a)])
+                U = srng.random((2, 4))
+                u_match = float(srng.random())
+                self._bank[a:b] = self._rec((a + b) // 2)["lowland"] == "bank"
             for si in range(2):
-                code, past = self._pick_boundary(si, a, b, prev[si], stone)
-                if si == 1 and self.setting[0, a] == self.setting[1, a] and rng.random() < 0.65:
-                    code, past = int(self.kind[0, a]), int(self.pasture[0, a])   # matching sides
+                if gb:
+                    # (a stretch that carries its neighbour's boundary compares with the neighbour's own pick)
+                    code, past, own = self._pick_boundary_gb(si, a, b, prev[si], U[si])
+                    if si == 1 and self.setting[0, a] == self.setting[1, a] and u_match < 0.65:
+                        code, past = int(self.kind[0, a]), int(self.pasture[0, a])   # matching sides
+                else:
+                    code, past = self._pick_boundary(si, a, b, prev[si], stone)
+                    if si == 1 and self.setting[0, a] == self.setting[1, a] and rng.random() < 0.65:
+                        code, past = int(self.kind[0, a]), int(self.pasture[0, a])   # matching sides
+                    own = code
                 self.kind[si, a:b] = code
                 self.pasture[si, a:b] = past
                 self.stretch_id[si, a:b] = sid
-                prev[si] = code
+                prev[si] = own
 
     def _pick_boundary(self, si, a, b, prev, stone):
         rng = self.rng
@@ -465,6 +613,100 @@ class RoadsidePlan:
             past = ARABLE  # an open field by the road is crops / mown grass: no loose stock on the verge
         return code, past
 
+    def _pick_boundary_gb(self, si, a, b, prev, u):
+        """British worlds (S3): the boundary of one side of a stretch from its region and height. The region record
+        is the one at the stretch's middle; the hedge and wall lines are the blurred rules there; alt is the
+        stretch's mean height and t = smoothstep(hedge line, wall line, alt): 0 hedge country .. 1 wall country.
+        u: four draws made beforehand (direct pick, carry, weighted pick, stock), so the draws never depend on the
+        region's values. Returns (code, pasture, own pick): the own pick is what a neighbour carries from."""
+        s = int(self.setting[si, a])
+        g = float(self.g_local[a:b].mean())
+        h = float(self.h[a:b].mean())
+        steep = smoothstep(4.0, 9.0, g)
+        high = smoothstep(150.0, 300.0, h)
+        flat = 1.0 - smoothstep(1.5, 4.0, g)
+        mid = min((a + b) // 2, self.route.n - 1)
+        rec = self._rec(mid)
+        walls = float(rec["walls"])
+        open_ = float(rec["open"])
+        wall_low = rec["lowland"] == "wall"
+        hedge_top, wall_from = self._lim["hedge_top"][mid], self._lim["wall_from"][mid]
+        t = band(hedge_top, wall_from, h)
+        # Bank country (Cornish hedges, cloddiau, Devon banks): the bank is the lowland boundary, so drystone
+        # walls only come in from the hedge line up, steep ground or not.
+        wall_t = t if rec["lowland"] == "bank" else 1.0
+        u0, u_carry, u_pick, u_stock = (float(v) for v in u)
+        if s == VILLAGE:
+            return NONE, ARABLE, NONE
+        if s == MOOR:
+            if self.open_moor[a]:
+                return NONE, SHEEP, NONE
+            # walled intake: drystone in walled country, post and wire where the region has no walls
+            code = (WALL if u0 < 0.85 * walls + 0.1 else WIRE) if walls > 0 else WIRE
+            return code, SHEEP, code
+        if s == WOOD:
+            code = WALL if u0 < 0.25 * walls * wall_t else (WIRE if u0 < 0.6 else NONE)
+            return code, ARABLE, code
+        if self.sea_side[si, a:b].mean() > 0.5:        # promenade / quayside: as everywhere
+            code = NONE if u0 < 0.8 else FENCE
+            return code, ARABLE, code
+        if self.urban_open[si, a:b].mean() > 0.5:      # town park / riverside: no drystone where the region has none
+            park_wall = walls > 0 and wall_t >= 0.5
+            code = NONE if u0 < 0.45 else FENCE if u0 < 0.8 else HEDGE if u0 < 0.93 else (WALL if park_wall else FENCE)
+            return code, ARABLE, code
+        if self.moor_fringe[a]:   # rough pasture by the moor: walls in walled country, else wire and the odd fence
+            code = (WALL if u0 < 0.3 + 0.65 * walls else WIRE) if walls > 0 else (WIRE if u0 < 0.7 else FENCE)
+            return code, SHEEP, code
+        st = np.array([float(rec["stock"].get(k, 0.0)) for k in ("sheep", "cattle", "arable")])
+        st = st / st.sum()
+        if h < self._lim["ditch_below"][mid]:
+            # Fen and levels: drained fields behind open ditches or wire, never a hedge or wall; grazing marsh cattle
+            # or no stock.
+            code = NONE if u0 < 0.6 else WIRE
+            cattle = st[1] / max(st[1] + st[2], 1e-9)
+            past = CATTLE if (code != NONE and u_stock < cattle) else ARABLE
+            return code, past, code
+        fringe = float(self.village_fringe[a:b].mean())
+        if s == FARM:
+            hedge = 0.9 + 1.2 * flat * (1 - high)
+            wire = 0.22
+            fence = 0.03 + 0.4 * fringe
+            open_share = open_ + OPEN_FARM[1] * flat * (1 - high)   # OPEN_FARM with the region's base share ("open")
+        else:   # LANE
+            hedge = 1.3 + 0.3 * (1 - high)
+            wire = 0.08
+            fence = 0.03 + 0.3 * fringe
+            open_share = OPEN_LANE * open_ / OPEN_FARM[0]   # (the default open 0.25 gives OPEN_LANE)
+        if walls <= 0:
+            # No drystone walls in the region at all (chalk, clay vales, East Anglia, the Weald ...): hedges, wire
+            # creeping in with height, fences and open fields as before.
+            w = {HEDGE: hedge, WALL: 0.0, WIRE: wire + 0.3 * t, FENCE: fence, NONE: open_share}
+        else:
+            w = {HEDGE: hedge * (1 - t) * (0.15 if wall_low else 1.0),
+                 WALL: walls * (0.05 + 1.5 * steep + 2.2 * t + (1.5 if wall_low else 0.0)) * wall_t,
+                 WIRE: 0.12 + 0.25 * t, FENCE: fence,
+                 NONE: open_share * (1 - t) + 0.08 * open_}    # open fields stay possible in walled country
+        keys = list(w)
+        p = np.array([w[k] for k in keys])
+        own = keys[_pick_u(p, u_pick)]
+        code = prev if (prev in w and w[prev] > 0 and w[prev] >= 0.4 * p.max() and u_carry < 0.45) else own
+        # What's in the field behind: the region's stock below its arable limit. Above it grazing only: the region's
+        # own sheep and cattle (arable left out), giving way to hill sheep (UPLAND_SHEEP) from the wall line up to the
+        # moor line.
+        if h < self._lim["arable_max"][mid]:
+            past = SHEEP if u_stock < st[0] else CATTLE if u_stock < st[0] + st[1] else ARABLE
+        else:
+            graze = st[0] + st[1]
+            sheep = st[0] / graze if graze > 0 else UPLAND_SHEEP
+            hill = band(wall_from, self.moor_line[mid], h)
+            sheep = (1.0 - hill) * sheep + hill * UPLAND_SHEEP
+            past = SHEEP if u_stock < sheep else CATTLE
+        if code == WALL and h > wall_from and past == ARABLE:
+            past = SHEEP   # walled fields above the wall line are grazing, not crops
+        if code == NONE:
+            past = ARABLE  # an open field by the road: no loose stock on the verge (as before)
+        return code, past, own
+
     # -- transitions: per-sample blends --------------------------------------------------
     def _blends(self):
         """trim (0 overgrown lane hedge .. 1 flail-trimmed field hedge) and tree_rate (hedgerow trees
@@ -479,6 +721,10 @@ class RoadsidePlan:
         for si in range(2):
             s = self.setting[si]
             trim = np.where((s == FARM) | (s == VILLAGE) | self.village_fringe | self.urban_open[si], 1.0, 0.0)
+            if self._bank is not None:
+                # A Cornish hedge (the region's "bank" lowland, coded HEDGE): a stone-faced bank grown over, never
+                # flail-trimmed like a field hedge.
+                trim = np.where(self._bank & (self.kind[si] == HEDGE), 0.0, trim)
             self.trim[si] = gaussian_filter1d(trim, sig, mode="nearest")
             rate = np.vectorize(lambda c: TREE_RATE.get(int(c), 0.05))(s).astype(np.float64)
             rate = np.where(self.moor_fringe, 0.012, rate)

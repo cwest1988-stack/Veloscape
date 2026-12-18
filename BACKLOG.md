@@ -23,7 +23,20 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 
 ## Inbox
 
-Nothing yet.
+- **Wall art colours (found in V-011).** `tools/make_wall_pixel_art.py` cannot reproduce the committed lime,
+  cotswold and gritstone wall pictures: those carry a colour grade (about 7-8 levels redder) that the tool
+  doesn't apply. The five new stones (sand, slate, granite, red sandstone, whinstone) are plain tool output,
+  so they may look a little cooler than the old three. Look at them side by side in the game; then either add
+  the grade to the tool or regenerate all eight.
+- **No church at turnaround villages (found in V-011).** `houses.plan_landmarks` skips stretches that are
+  50% or more repeated road, so a village where an out-and-back route turns round (Rookhope, the far end of
+  the Weardale test route) gets its house palette but no church or other landmark.
+- **Game work the regional models wait for (V-011 brief).** Five items, G1-G5, in
+  `docs/briefs/regional_models.md` section 7: a region allow-list for one-region house forms, farms and
+  churches chosen by local stone, pubs by style, keeping new stone tones out of worlds without regions, and
+  wiring up chapels, field barns, stiles, bilberry, bracken and hedge banks.
+- **Two new scripts have no `.uid` file.** `world_regions.gd` and `tests/test_world_regions.gd` (V-011). The
+  Godot editor makes them on first open; commit them then.
 
 ## Now
 
@@ -68,6 +81,35 @@ Nothing yet.
   (`menu.gd`).
 - **Done when:** those three controls and the "world style" wording are gone, or each is shown to still
   change something in the ride.
+
+### V-011 British regional rules for world generation
+- **Owner:** Claude, on branch `worldgen/british-regions` (worktree `.worktrees/worldgen`).
+- **Evidence:** the builder's only regional input is one word per world ("stone" if the route averages
+  over 150 m, else "brick", `build.py` `_region_style`). Field walls are grey limestone in every world
+  unless launched with `--wall-stone`. House finishes are dealt by a 420 m hash: a measured Weardale
+  village had 4.9 different wall finishes within 150 m of each house, 40% of them Cotswold honey stone.
+  The moor line is 300 m everywhere, and hedges are 46% of boundaries at 200-300 m in the North Pennines.
+  Chris, 18 Dec: "set rules based on the map, biomes, elevations ... a very british feel, similar style
+  architecture in areas, with same stone used".
+- **Plan:** `docs/british_regions.md`. Missing models go to ChatGPT / Codex via `docs/briefs/regional_models.md`.
+- **Status, 18 Dec:** built and reviewed on the branch; not yet merged into main. The builder, region-table
+  and game tests pass, builds are repeatable, and a world built without regions matches the old builder.
+  One S10 point fails: on the Weardale test build 31 of 40 stone houses (78%, target 90%) match the wall
+  stone next to them, because there is no sandstone row-house model yet (V-012 makes it first). Also
+  waiting on Chris's answers to D-4, D-5 and D-6 below.
+- **Done when:** the acceptance list in `docs/british_regions.md` (S10) passes, and Chris has ridden one
+  rebuilt route and one retrofitted route.
+
+### V-012 Regional house models
+- **Owner:** unassigned. Written for ChatGPT / Codex; Chris hands it over.
+- **Evidence:** the stone house models come in sandstone, gritstone and honey Cotswold stone only, plus one
+  limestone bungalow. Since V-011 each region asks for its own stone, so the Lakes (slate), Cornwall (granite)
+  and others get the nearest stand-in, and Weardale's row houses are gritstone beside sandstone walls.
+- **Plan:** `docs/briefs/regional_models.md`. Start with the sandstone copy of the C6 row house (section 8.5),
+  which V-011's acceptance check needs.
+- **Done when:** the models in section 10 of the brief are installed or held as it says, each batch has
+  passed its section 11 checks and is committed separately as V-012, and Chris has chosen the looks it asks
+  him about.
 
 ## Next
 
@@ -116,6 +158,18 @@ These need Chris's choices before they become items. One line each is enough.
   commit) is the proposed fix. Say if you'd rather keep large commits.
 - **D-3 Who does what.** Should UI and art go to one tool and engine and performance work to the other,
   or whichever is free?
+- **D-4 Moor line in the North Pennines (V-011).** It is now 400 m, as planned, up from 300 m. On Rookhope
+  Lane the 4.4 km of open moor and its 5 bothies are gone; on the Crawleyside climb the moor shrinks from
+  3.9 km to 0.4 km and its 4 bothies go. Keep 400 m, or lower it to about 330-350 m?
+- **D-5 Walls in hedge-bank country (V-011).** In Cornwall, Devon, Pembrokeshire, Dartmoor, the Isle of
+  Man and Snowdonia, drystone walls now start only above the hedge line, even on steep ground. That also
+  takes walls off Snowdonia's valley floors (Betws-y-Coed, Beddgelert, the foot of the Llanberis Pass).
+  Claude's suggestion: keep it for the south-west and Pembrokeshire, and make Snowdonia's lowland walls
+  instead of banks.
+- **D-6 South Yorkshire coalfield (V-011).** Sheffield, Chesterfield, Barnsley, Leeds and the towns around
+  them are now red-brick country, not gritstone. Stone villages in the same belt (Wortley, Grenoside,
+  Silkstone, and most of the Pea Royd Lane lead-in) turned red with them. Add a separate coalfield region
+  with brick towns and stone villages?
 
 ## Done
 

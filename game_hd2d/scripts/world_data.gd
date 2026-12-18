@@ -143,6 +143,9 @@ const _KX_PER_DEG := 6371008.8 * PI / 180.0
 ## game (journey.gd) keeps the section being ridden and its neighbour loaded; each draws only what it OWNS:
 ## route items between its cuts (`owns_s`), and terrain / scenery tiles the builder gave it (`owns_xz`, `draws_tile`).
 var journey := {}              # world.json "journey" ({} for every other route)
+## British regions (V-011, world_regions.gd): world.json "regions" and the roadside stock runs; null for worlds without
+## the block (not British, or built before it), which keep every old code path.
+var regions = null
 var j_index := -1              # this section's number (0 = the first)
 var j_count := 0
 var own_lo := -INF             # route distance where this section's own stretch begins (-INF: first section / not a journey)
@@ -328,6 +331,7 @@ func load_world(world_dir: String) -> bool:
 	for ij in t["tiles"]:
 		hi_tiles[Vector2i(int(ij[0]), int(ij[1]))] = true
 	_load_journey(m)
+	regions = preload("res://scripts/world_regions.gd").parse(m.get("regions"), m.get("roadside"))
 	var rs: Dictionary = m.get("roadside", {})
 	zones_left = rs.get("left", [])
 	zones_right = rs.get("right", [])

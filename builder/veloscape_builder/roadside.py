@@ -87,10 +87,11 @@ def building_mask(buildings, centroids, x0, z0, res, nx, nz) -> np.ndarray:
     return np.asarray(img) > 0
 
 
-def zone_raster(cls, ground, road_d, road_hw, bmask, X, Z, noise: Noise, res: float, upland_m: float,
+def zone_raster(cls, ground, road_d, road_hw, bmask, X, Z, noise: Noise, res: float, upland_m,
                 plan=None, road_s=None) -> np.ndarray:
     """Zone per pixel; NONE beyond ZONE_REACH from the road edge. With a roadside plan (plan.py)
-    the woods by the road are the plan's (reaching up to plan.FOREST_DEPTH back), not the map's."""
+    the woods by the road are the plan's (reaching up to plan.FOREST_DEPTH back), not the map's.
+    upland_m: one height, or one per pixel (British worlds: the region's moor line, backlog V-011)."""
     px = lambda m: max(3, int(round(m / res)) | 1)  # noqa: E731  odd window size in pixels
     urban = uniform_filter((cls == URBAN).astype(np.float32), px(26), mode="nearest")
     built = uniform_filter(bmask.astype(np.float32), px(60), mode="nearest")
@@ -129,21 +130,37 @@ def zone_raster(cls, ground, road_d, road_hw, bmask, X, Z, noise: Noise, res: fl
 
 
 def restyle_ground(cls, zone, road_d, road_hw, X=None, Z=None, noise: Noise | None = None, ground=None,
-                   planned=False) -> np.ndarray:
+                   planned=False, regions=None, cover_noise: Noise | None = None) -> np.ndarray:
     """Make the ground match the zone close to the road: paved frontage in towns, heath on moorland,
     and (with a roadside plan) woodland floor in the planned woods and fields where the map has
-    woods the plan didn't choose."""
+    woods the plan didn't choose.
+    regions (British worlds, backlog V-011): the world's regions.RegionGrid. Conifer stands then follow the region's
+    conifer share from 200 to 550 m; the map's woods the plan did not choose become crops only where the region
+    grows them; the moor is heather where landcover.moor_cover_noise (of cover_noise, the land-cover noise) is below
+    the region's moor_cover, else moor grass. None: exactly as before."""
     d = np.nan_to_num(road_d, nan=1e9, posinf=1e9)
     out = cls.copy()
+    gb = regions is not None and planned and noise is not None
     if planned and noise is not None:
         keep = (cls == WATER) | (cls == URBAN)
         wood = (zone == FOREST) & ~keep
         # Stands of one kind: broadleaf low down, conifer plantations higher up, mixed between.
         gX, gZ = noise.at(X, Z)   # journey plane (noise.py)
-        stand = noise.fbm(gX / 140.0 - 11, gZ / 140.0 + 5, 2) + smoothstep_np(150.0, 380.0, ground) * 0.9 - 0.3
+        if gb:
+            bias = np.zeros(cls.shape)
+            if wood.any():
+                bias[wood] = regions.rule("conifer", X[wood], Z[wood]) * smoothstep_np(200.0, 550.0, ground[wood])
+            stand = noise.fbm(gX / 140.0 - 11, gZ / 140.0 + 5, 2) + bias - 0.3
+        else:
+            stand = noise.fbm(gX / 140.0 - 11, gZ / 140.0 + 5, 2) + smoothstep_np(150.0, 380.0, ground) * 0.9 - 0.3
         out[wood] = np.where(stand[wood] > 0.35, FOREST_CONIFER, np.where(stand[wood] > 0.05, FOREST_MIXED, FOREST_BROAD))
         fields = np.isin(zone, (RURAL, UPLAND)) & np.isin(cls, _FOREST)
-        out[fields] = np.where(noise.fbm(gX[fields] / 90.0, gZ[fields] / 90.0, 2) > 0.1, FARMLAND, MEADOW)
+        crop = noise.fbm(gX[fields] / 90.0, gZ[fields] / 90.0, 2) > 0.1
+        if gb and fields.any():
+            # crops only below the region's arable limit where it grows them (no ploughed fields in the dales)
+            crop &= ((ground[fields] < regions.rule("arable_max", X[fields], Z[fields]))
+                     & (regions.rule("stock_arable", X[fields], Z[fields]) > 0.15))
+        out[fields] = np.where(crop, FARMLAND, MEADOW)
     town = (zone == TOWN) & (d < road_hw + 4.0) & (cls != WATER)
     if planned:
         # Built-up ground behind the pavement is gardens (owner, 14 Nov 2026: "add grass between
@@ -151,6 +168,16 @@ def restyle_ground(cls, zone, road_d, road_hw, X=None, Z=None, noise: Noise | No
         # left as URBAN it showed as bare grey lots between the houses.
         out[(cls == URBAN) & (d >= road_hw + 4.0) & (d < road_hw + 70.0)] = PARK
     out[town] = URBAN
+    if gb:
+        # British: the open land of the moor (what it is after the lines above) is heather or moor grass by the
+        # region's moor_cover (heather in the dry east, grass in the wet west), in the same patches as the land
+        # cover beyond the roadside (landcover.procedural_classes_gb).
+        moor = (zone == UPLAND) & np.isin(out, (FARMLAND, MEADOW, GRASS))     # (the map's own heath stays)
+        if moor.any():
+            from .landcover import moor_cover_noise
+            u = moor_cover_noise(cover_noise if cover_noise is not None else noise, X[moor], Z[moor])
+            out[moor] = np.where(u < regions.rule("moor_cover", X[moor], Z[moor]), HEATH, GRASS)
+        return out
     moor = (zone == UPLAND) & np.isin(cls, (FARMLAND, MEADOW, GRASS))
     out[moor] = HEATH
     return out

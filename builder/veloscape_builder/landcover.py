@@ -87,6 +87,81 @@ def procedural_classes(X, Z, H, slope_deg, noise: Noise, treeline: float, allow_
     return cls
 
 
+FBM2_SIGMA = 0.23        # spread of a two-octave Noise.fbm (measured, 18 Dec 2026): its normal CDF is near uniform
+
+
+def moor_cover_noise(noise: Noise, X, Z):
+    """0..1, near uniform, in patches a few hundred metres across: a moor pixel is heather where this is below the
+    region's moor_cover, else moor grass (procedural_classes_gb, roadside.restyle_ground use the same field)."""
+    from scipy.special import ndtr
+    gX, gZ = noise.at(X, Z)   # journey plane (noise.py)
+    return ndtr(noise.fbm(gX / 240.0 + 31.0, gZ / 240.0 - 57.0, 2) / FBM2_SIGMA)
+
+
+def region_rule(field, X, Z, ridx, table, grid=None):
+    """A region rule at points (float32): the world's RegionGrid's (blurred across region edges, regions.py) when
+    given, else the value of each point's own region (ridx, table.vector). Points without a region: NaN."""
+    if grid is not None:
+        return grid.rule(field, X, Z)
+    r = np.asarray(ridx)
+    v = table.vector(field)
+    return np.where(r >= 0, v[np.maximum(r, 0)], np.nan).astype(np.float32)
+
+
+def procedural_classes_gb(X, Z, H, slope_deg, noise: Noise, ridx, table, grid=None, road_d=None, moor_m=None):
+    """Land cover for the unmapped ground of a British world (backlog V-011, docs/british_regions.md S3), from the
+    region's heights rather than the latitude's tree line: above the moor line (wobbling 15 m with the noise) heather
+    moor where moor_cover_noise < moor_cover, else moor grass; bare rock on cliffs and far above the moor line; below
+    it woods (more or fewer by the region's woodland, none above its tree limit, conifer plantations from 200 m by its
+    conifer share), crops only below its arable limit where it grows them, else meadow and grass. X, Z, H, slope
+    may be any shape (fill_unset passes only the unset pixels); rules are read only where they are needed. ridx:
+    region index per point (-1 none: plain GRASS, fill_unset gives those the old classes). moor_m: one moor line for
+    every point (--upland), as the roadside zones and the plan then use, instead of the region's."""
+    X = np.asarray(X, np.float64)
+    Z = np.asarray(Z, np.float64)
+    H = np.asarray(H, np.float64)
+    slope_deg = np.asarray(slope_deg, np.float64)
+    ridx = np.asarray(ridx)
+    gX, gZ = noise.at(X, Z)   # journey plane (noise.py)
+    n1 = noise.fbm(gX / 700.0, gZ / 700.0, 4) + 0.35 * noise.fbm(gX / 160.0, gZ / 160.0, 2)
+    n2 = noise.fbm(gX / 900.0 + 50, gZ / 900.0 - 30, 3)
+    cls = np.full(X.shape, GRASS, dtype=np.uint8)
+    ok = ridx >= 0
+
+    def rule(field, m):
+        return region_rule(field, X[m], Z[m], ridx[m], table, grid).astype(np.float64)
+    ml = np.full(X.shape, np.inf)
+    ml[ok] = rule("moor_line", ok) if moor_m is None else float(moor_m)
+    moor = ok & (H > ml + 15.0 * n1)
+    if moor.any():
+        cls[moor] = np.where(moor_cover_noise(noise, X[moor], Z[moor]) < rule("moor_cover", moor), HEATH, GRASS)
+    low = ok & ~moor
+    if low.any():
+        h, sl, a1, a2 = H[low], slope_deg[low], n1[low], n2[low]
+        farm = (sl < 11) & (h < rule("arable_max", low)) & (a2 > 0.12) & (rule("stock_arable", low) > 0.15)
+        sub = np.where(farm, FARMLAND, np.where(a2 > -0.55, MEADOW, GRASS)).astype(np.uint8)
+        forest = (a1 > 0.3 / rule("woodland", low)) & (h < rule("tree_limit", low)) & (sl < 42)
+        if forest.any():
+            # conifer plantations on the upland fringe: the region's conifer share of the wood, from 200 to 550 m
+            # (worked out on the wood's own pixels only: the noise and the rule are per point)
+            fw = np.flatnonzero(low)[forest]
+            xf, zf = X.ravel()[fw], Z.ravel()[fw]
+            share = region_rule("conifer", xf, zf, ridx.ravel()[fw], table, grid).astype(np.float64) \
+                * smoothstep(200.0, 550.0, h[forest])
+            v = moor_cover_noise(noise, xf + 913.0, zf - 577.0)
+            sub[forest] = np.where(v < share, FOREST_CONIFER, np.where(v < 1.5 * share, FOREST_MIXED, FOREST_BROAD))
+        scrub = (~forest) & (a1 > 0.2) & (a1 <= 0.3) & (sub != FARMLAND)
+        sub[scrub] = SCRUB
+        cls[low] = sub
+    rock = (slope_deg > 38) | (H > ml + 450.0)
+    cls[rock] = ROCK
+    if road_d is not None:
+        v = noise.fbm(gX / 1600.0 + 300, gZ / 1600.0, 3)
+        urban = (v > 0.42) & (np.nan_to_num(np.asarray(road_d, np.float64), nan=1e9, posinf=1e9) < 110) & (slope_deg < 14)
+        cls[urban] = URBAN
+    return cls
+
+
 TOWN_CTX = 800.0         # m: square in which ...
 TOWN_CTX_SHARE = 0.25    # ... this much mapped town land makes an unmapped gap town grass, not a field (plan.URBAN_CTX)
 
@@ -107,13 +182,32 @@ def town_at(tctx, X, Z):
     return share[r, c] >= TOWN_CTX_SHARE
 
 
-def fill_unset(cls, X, Z, H, slope_deg, noise, treeline, osm_cover, road_d=None, town=None):
+def fill_unset(cls, X, Z, H, slope_deg, noise, treeline, osm_cover, road_d=None, town=None, regions=None,
+               moor_m=None):
     """Fill unmapped pixels. `osm_cover` (bool or bool array) marks where OSM was queried: there
     OSM maps woods and towns well but often leaves farmland unmapped, so gaps get open land only.
-    Outside OSM coverage (or offline) everything is procedural."""
+    Outside OSM coverage (or offline) everything is procedural.
+    regions (British worlds, backlog V-011): the world's regions.RegionGrid; the unmapped pixels then take
+    procedural_classes_gb (the region's moor line, tree limit, crops ...) where they have a region, the old classes
+    elsewhere. None: exactly as before. moor_m: one moor line instead of the regions' (--upland)."""
     unset = cls == UNSET
     out = cls.copy()
-    if unset.any():
+    if unset.any() and regions is not None:
+        shape = cls.shape
+        Xb, Zb, Hb, Sb = (np.broadcast_to(np.asarray(a, np.float64), shape) for a in (X, Z, H, slope_deg))
+        Xu, Zu = Xb[unset], Zb[unset]
+        ridx = regions.region_at(Xu, Zu)
+        rd = None if road_d is None else np.broadcast_to(np.asarray(road_d), shape)[unset]
+        full = procedural_classes_gb(Xu, Zu, Hb[unset], Sb[unset], noise, ridx, regions.table, regions, road_d=rd,
+                                     moor_m=moor_m)
+        if (ridx < 0).any():
+            old = procedural_classes(X, Z, H, slope_deg, noise, treeline, allow_forest=True, allow_urban=True,
+                                     road_d=road_d)[unset]
+            full = np.where(ridx >= 0, full, old)
+        open_only = np.where(np.isin(full, [FOREST_BROAD, FOREST_CONIFER, FOREST_MIXED, SCRUB, URBAN]), MEADOW, full)
+        cover = np.broadcast_to(np.asarray(osm_cover, bool), shape)[unset]
+        out[unset] = np.where(cover, open_only, full)
+    elif unset.any():
         full = procedural_classes(X, Z, H, slope_deg, noise, treeline, allow_forest=True, allow_urban=True, road_d=road_d)
         open_only = np.where(np.isin(full, [FOREST_BROAD, FOREST_CONIFER, FOREST_MIXED, SCRUB, URBAN]), MEADOW, full)
         proc = np.where(osm_cover, open_only, full)

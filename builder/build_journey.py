@@ -53,6 +53,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scipy.ndimage import gaussian_filter1d  # noqa: E402
 from scipy.spatial import cKDTree  # noqa: E402
 
+from veloscape_builder import regions as regmod  # noqa: E402
 from veloscape_builder.gpx import SPACING, Projection, Route, parse_gpx  # noqa: E402
 from veloscape_builder.terrain import TILE, WorldGrid  # noqa: E402
 
@@ -351,6 +352,11 @@ def post(out_root, slug, name, whole, cuts, secs, log=log, place_from="", place_
         man = json.load(open(os.path.join(d, "world.json"), encoding="utf-8"))
         r = read_zf32(os.path.join(d, "route.zf32"), 8)
         data.append({"man": man, "r": r, "xz": r[:, [0, 2]].astype(np.float64)})
+    # British regions (V-011): a village or town both sections of a cut see takes one look in both
+    blocks = [d["man"].get("regions") for d in data]
+    if sum(isinstance(b, dict) for b in blocks) > 1:
+        n_rec = regmod.reconcile_sections(blocks, [(sd["ox"], sd["oz"]) for sd in secs], log=log)
+        log(f"  Regions: {n_rec} settlement record(s) given the look of the same place in the next section")
     # owned stretch of each section, in its own route distance
     worst = 0.0
     for k, sd in enumerate(secs):
@@ -597,6 +603,10 @@ def main():
     ap.add_argument("--margin", type=float, default=1500)
     ap.add_argument("--scatter-reach", type=float, default=220)
     ap.add_argument("--road-width", type=float, default=6.0)
+    ap.add_argument("--upland", type=float, default=None,
+                    help="one moor line (m) for every section (default: the regions' in Britain, 300 m elsewhere)")
+    ap.add_argument("--region", default=None,
+                    help="build every section as this British region (default: VELOSCAPE_REGION); 'none': no regions")
     ap.add_argument("--no-street-map", action="store_true", help="no drawn minimap for the sections")
     ap.add_argument("--satellite", action="store_true", help="also a satellite minimap picture (needs its tiles cached)")
     ap.add_argument("--no-satellite", action="store_true", help="(the default now; kept for old command lines)")
@@ -664,7 +674,8 @@ def main():
             try:
                 out = build_world(a.gpx, out_root, dem_zoom=a.dem_zoom, corridor=a.corridor, margin=a.margin,
                                   road_half_width=a.road_width / 2, name=route.name, scatter_reach=a.scatter_reach,
-                                  journey={"route": route, "slug": sd["dir"], "meta": meta})
+                                  journey={"route": route, "slug": sd["dir"], "meta": meta},
+                                  upland_m=a.upland, region=a.region)
             except Exception as e:  # noqa: BLE001
                 traceback.print_exc()
                 print(f"ERROR section {k + 1}: {e}", flush=True)

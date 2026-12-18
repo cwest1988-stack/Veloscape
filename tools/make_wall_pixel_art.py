@@ -17,7 +17,14 @@ texels, shaded right end, dark foot), moss in clusters, and every texel is one o
 The structure is the same for every family; only the palettes differ. 32 texels per metre (the house kit's density).
 
 Families: "lime" (the GIF's grey limestone with moss: the default), "cots" (warm honey Cotswold, the earlier look),
-"grit" (darker cool gritstone). Only game_hd2d reads the output folder (scripts/hd_walls.gd).
+"grit" (darker cool gritstone); for the British regions (V-011, docs/british_regions.md S8) "sand" (buff-grey
+Carboniferous sandstone), "slate" (grey-green slate-stone), "granite" (silver-grey granite), "redsand" (red
+sandstone) and "whin" (dark whinstone / greywacke). Only game_hd2d reads the output folder (scripts/hd_walls.gd).
+
+The committed lime / cots / grit pictures, wfoot_atlas.png and gate_wood.png are NOT what this script writes for
+them today: the same texels, but every colour a little warmer and stronger (a colour grade applied after this script
+ran; nothing in the repository makes it). So a run straight into assets\\textures_hd2d\\country would quietly undo
+that grade. Write to a scratch folder with --out and copy in only the files you mean to change (and wall.json).
 
 Writes (RGBA PNG; picture row 0 = the TOP as seen on the wall; ALPHA = relief where noted):
 - wall_face_<fam>_v<k>.png   192 x 32 (6 m x 1 m from the datum 0.15 m under the ground), k = 0..3. Alpha = the
@@ -70,6 +77,15 @@ MOSSES = (MOSS0, MOSS1, MOSS2, MOSS3)
 # sRGB. lime = the GIF's colours on its lit front face (k-means / percentiles of the wall's pixels, f000):
 # joints (29,30,24)-(46,46,38), stone (61,62,53) (77,77,67) (104,103,92) (124,124,112) (146,145,134) (160,158,148),
 # moss (59,69,36) .. (118,140,57).
+# The regional families (V-011) keep the same tonal ladder as lime / cots / grit: near-black VOID and JOINT with the
+# stone's own cast, DARK to HIGH in even steps of about 20 in luma (stone about 3x the joint), warm highlights and
+# cooler shadows, moss from about DARK to LIGHT in luma, PALE a step above HIGH. They were judged by eye at 4x next to
+# the committed (graded, see above) lime / cots / grit, so their luma sits with those (sand and granite about lime's,
+# slate and redsand a step darker, whin the darkest) and the real stones' colours (research hex: sand #8F8873
+# #A2937A #7C766A, slate #6C7370 #6F7872 #6B6C6C, granite #8E8A82 #92918D #9A9C9C, redsand #94594A #A0574A #7F5648,
+# whin #5C5B58 #6B6860 #4F5052) set the hue, with a little more saturation than the real stone, as the graded art has.
+# Moss by climate: the wet west's slate the greenest and strongest, granite's paler and greyer (lichen on moorstone),
+# redsand and sand in between, whin (the dry east's Whin Sill) the dullest.
 FAMILIES = {
     "lime": ["15160e", "25261d", "45463c", "5a5a50", "6f6e63", "807f74", "939287", "a7a69b",
              "3a4520", "57672c", "6f8436", "8a9e44", "c2c1ba"],
@@ -77,6 +93,16 @@ FAMILIES = {
              "45502a", "5f6d36", "7a8a44", "96a454", "eee5cc"],
     "grit": ["0e0f10", "1e2022", "38393a", "4c4d4c", "5f605d", "71716d", "84837d", "979690",
              "33402a", "4a5935", "607140", "7a8a50", "aeada6"],
+    "sand": ["16110d", "29231d", "52493c", "6a5f4d", "83775f", "978a6e", "aca07f", "c0b696",
+             "3f4826", "5b6734", "788640", "94a053", "d4cebb"],
+    "slate": ["0c0e11", "1c2124", "32393b", "434c4a", "545f59", "646f67", "768177", "8b958a",
+              "2f431e", "476328", "618131", "7e9c41", "a7aea5"],
+    "granite": ["111215", "242629", "4a4c4f", "5f6163", "777673", "8b8984", "a09e98", "bab8b2",
+                "3f4b2d", "586a35", "758743", "a0a667", "d5d4cf"],
+    "redsand": ["170b0c", "2e1a1a", "4c2c2b", "613d38", "774f47", "856055", "947265", "a58577",
+                "384224", "505d2f", "67753b", "808b48", "b7a296"],
+    "whin": ["0b0c0e", "1a1c1f", "2c2e30", "3e3d3a", "4f4c47", "5d5a54", "6d6a63", "7f7c75",
+             "2d3524", "404a2f", "545f39", "6d774c", "9a9892"],
 }
 
 

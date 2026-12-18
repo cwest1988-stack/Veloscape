@@ -19,6 +19,7 @@ from . import furniture as fmod
 from . import roadside as rsmod
 from . import houses as hs
 from . import rail as railmod
+from . import regions as regmod
 from .plan import SETTING_NAMES as plan_names, RoadsidePlan
 from .dem import fetch_dem
 from .gpx import SPACING, Route, parse_gpx
@@ -136,11 +137,17 @@ def _groundwork(ctx, i, j):
     Traw = src.raw(X, Z)
     road_d0, _, road_hw0, road_s0 = route.nearest(X, Z, 200.0)
     st_tree = ctx.get('street_tree')
+    rgrid = ctx.get('region_grid')        # British worlds (backlog V-011); None: everything as before
+    # (--upland in a British world: that one moor line for the land cover too, as for the zones below)
+    moor_m = ctx['upland_m'] if rgrid is not None and ctx.get('moor_grid') is None else None
     cls = lcmod.fill_unset(cls, X, Z, Traw, lcmod.slope_degrees(Traw, HI_RES), ctx['lc_noise'], ctx['treeline'],
-                           ctx['osm'].available, road_d=road_d0, town=lcmod.town_at(ctx.get('town_ctx'), X, Z))
+                           ctx['osm'].available, road_d=road_d0, town=lcmod.town_at(ctx.get('town_ctx'), X, Z),
+                           regions=rgrid, moor_m=moor_m)
     # Roadside zones (town / forest / upland / rural) decide what lines the road.
     bmask = rsmod.building_mask(ctx['osm_buildings'], ctx['b_centroids'], X[0, 0], Z[0, 0], HI_RES, nx, nz)
-    zone = rsmod.zone_raster(cls, Traw, road_d0, road_hw0, bmask, X, Z, ctx['zone_noise'], HI_RES, ctx['upland_m'],
+    # (British worlds: the moor starts at the region's moor line, pixel by pixel, unless --upland set one height)
+    upland = ctx['moor_grid'].rule("moor_line", X, Z) if ctx.get('moor_grid') is not None else ctx['upland_m']
+    zone = rsmod.zone_raster(cls, Traw, road_d0, road_hw0, bmask, X, Z, ctx['zone_noise'], HI_RES, upland,
                              plan=plan, road_s=road_s0)
     if st_tree is not None:
         # beside a built-up side street (junctions STREET_*): town, like the route's villages (only where the
@@ -148,7 +155,8 @@ def _groundwork(ctx, i, j):
         dst, _ = st_tree.query(np.column_stack([X.ravel(), Z.ravel()]), distance_upper_bound=rsmod.ZONE_REACH + 4.0)
         near_st = np.isfinite(dst).reshape(X.shape)
         zone = np.where((zone == rsmod.NONE) & near_st, rsmod.TOWN, zone).astype(zone.dtype)
-    cls = rsmod.restyle_ground(cls, zone, road_d0, road_hw0, X, Z, ctx['zone_noise'], Traw, planned=True)
+    cls = rsmod.restyle_ground(cls, zone, road_d0, road_hw0, X, Z, ctx['zone_noise'], Traw, planned=True,
+                               regions=rgrid, cover_noise=ctx['lc_noise'])
     idx, zl, zr = rsmod.sample_zones(route, zone, X[0, 0], Z[0, 0], HI_RES,
                                      (i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE))
     ds = gaussian_filter(lcmod.detail_scale_for(cls), 3)
@@ -209,7 +217,8 @@ def _finish_ground(ctx, i, j, st, pads, rock=True):
 def _scatter_for(ctx, i, j, st, H, cls):
     sc = TileScatter(i, j, ctx['seed'], cls, H, st["d_eff"], None, ctx['route'], ctx['osm'], ctx['water'],
                      ctx['treeline'], ctx['style'], st["osm_mapped"], zone=st["zone"], upland_m=ctx['upland_m'],
-                     arms=ctx['arm_index'], plan=ctx['plan'])
+                     arms=ctx['arm_index'], plan=ctx['plan'], regions=ctx.get('region_grid'),
+                     moor_grid=ctx.get('moor_grid'))
     sc.sampler = sc._height  # padded tile covers +-48 m: enough for anything straddling the edge
     sc.streets = ctx.get('streets') or []
     return sc
@@ -512,9 +521,9 @@ def _roundabout_manifest(route) -> list:
 
 
 def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, corridor=400.0, margin=1500.0,
-                road_half_width=3.0, name: str | None = None, upland_m: float = rsmod.UPLAND_M, log=print,
+                road_half_width=3.0, name: str | None = None, upland_m: float | None = None, log=print,
                 progress_cb=None, scatter_reach: float = 220.0, climb: dict | None = None,
-                journey: dict | None = None) -> str:
+                journey: dict | None = None, region: str | None = None) -> str:
     """climb: one of the UK top-100 climbs (climbs/uk_top100.json entry + "lead_in_m"): a generated
     winding lead-in is put before the GPX (leadin.py), the route is one way (kind "climb", ends at the
     summit) and world.json gets a "climb" record (where it starts and ends, its name and region).
@@ -523,7 +532,13 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
     from the whole journey's, in the journey's shared plane shifted by a whole number of tiles, heights
     already set), "slug": folder name under out_root, "meta": world.json "journey" record}. Its heights
     are kept (the elevation map only shapes the terrain, never shifted), so every section has exactly the
-    same road where they overlap."""
+    same road where they overlap.
+
+    British worlds (backlog V-011, docs/british_regions.md): a route whose middle is in Britain takes its moor line,
+    walls, hedges, ditches, stock, woods and house finishes from the region table (regions.py). upland_m: one moor
+    line for the whole world instead of the regions' (None: the regions', or 300 m outside Britain). region: build
+    as this region of the table everywhere (default: the VELOSCAPE_REGION environment variable); "none" builds a
+    British route the old way (to compare with worlds built before the regions)."""
     t_start = time.time()
     prog = Progress(progress_cb)
     p = prog.stage("route")
@@ -554,6 +569,21 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
     bounds = (route.x.min(), route.z.min(), route.x.max(), route.z.max())
     grid = WorldGrid(bounds, margin)
     ex = grid.extent
+    # ---- British regions (regions.py) ----------------------------------------
+    t_reg = time.perf_counter()
+    if region is None:
+        region = os.environ.get("VELOSCAPE_REGION", "").strip() or None
+    upland_given = upland_m is not None
+    upland_m = float(upland_m) if upland_given else rsmod.UPLAND_M
+    region_table = region_grid = None
+    if region != "none":
+        region_table = regmod.load()
+        clat, clon = proj.to_latlon(np.array([(bounds[0] + bounds[2]) / 2.0]), np.array([(bounds[1] + bounds[3]) / 2.0]))
+        if region or bool(region_table.in_britain(clat, clon)[0]):
+            region_grid = regmod.RegionGrid.for_world(region_table, proj, grid, region)
+        else:
+            region_table = None
+    t_reg = time.perf_counter() - t_reg
     lat_a, lon_a = proj.to_latlon(np.array([ex[0], ex[2]]), np.array([ex[1], ex[3]]))
     lat_min, lat_max = float(lat_a.min()), float(lat_a.max())
     lon_min, lon_max = float(lon_a.min()), float(lon_a.max())
@@ -662,13 +692,32 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
     lc_noise = Noise(seed ^ 0x77, pox, poz)
     treeline = lcmod.treeline_for_latitude(proj.lat0)
     style = _region_style(proj.lat0, proj.lon0, float(route.y.mean()), seed)
+    plan_regions = None
+    if region_grid is not None:
+        t0 = time.perf_counter()
+        ridx = region_grid.region_at(route.x, route.z)
+        moor_line = (np.full(route.n, upland_m) if upland_given
+                     else region_grid.rule("moor_line", route.x, route.z).astype(np.float64))
+        dom = regmod.dominant(ridx)
+        if dom >= 0:
+            style = regmod.legacy_style(region_table, dom)      # the old world-wide finish, for old readers
+        plan_regions = {"idx": ridx, "table": region_table, "grid": region_grid, "moor_line": moor_line}
+        t_reg += time.perf_counter() - t0
+        names = [region_table.regions[int(r)]["id"] for r in np.unique(ridx) if r >= 0]
+        log(f"Regions: {', '.join(names) or 'none'}" + (f" (all '{region}', from --region / VELOSCAPE_REGION)"
+                                                       if region_grid.override else "")
+            + (f"; moor line {upland_m:.0f} m everywhere (--upland)" if upland_given else
+               f"; moor line {float(moor_line.min()):.0f}-{float(moor_line.max()):.0f} m along the route"))
     water = WaterFeatures(osm, src.raw, ex, log=log, route=route)
     raster = LandcoverRasteriser(osm)
     # Roadside plan (plan.py): boundaries, woods and field gates chosen from the terrain, not the map
     # (only WHERE the towns are comes from OSM buildings: the houses themselves are made up, see
     # houses.py). Side roads are the map's (junctions.all_arms); farm tracks are made up.
     osm_buildings = osm.buildings if osm.available else []
-    plan = RoadsidePlan(route, seed, style, upland_m, osm_buildings, log=log, cover=raster, water=water)
+    plan = RoadsidePlan(route, seed, style, upland_m, osm_buildings, log=log, cover=raster, water=water,
+                        regions=plan_regions)
+    if plan_regions is not None:
+        plan.upland_m = upland_m = float(np.median(plan_regions["moor_line"]))   # one number for old readers
     # Level ground for the towns first (the side roads follow it); again below with the village-edge plots.
     plan.set_shelf(src.raw, jmod.OFF, quiet=True)
     arms = jmod.all_arms(route, plan, src.raw, osm, water=water, bridges=water.bridges, seed=seed, log=log)
@@ -724,7 +773,8 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
     base_H, base_d = compose_heights(BX, BZ, src, route, BASE_RES, water=water, T=Traw, shelf=plan.shelf,
                                     rural=rural, footing=footing)
     cls = lcmod.fill_unset(cls, BX, BZ, base_H, lcmod.slope_degrees(base_H, BASE_RES), lc_noise, treeline, cover,
-                           road_d=base_d, town=lcmod.town_at(town_ctx, BX, BZ))
+                           road_d=base_d, town=lcmod.town_at(town_ctx, BX, BZ), regions=region_grid,
+                           moor_m=upland_m if upland_given else None)
     hw_med = float(np.median(route.half_width))
     bwa, bwb = lcmod.weights(cls, base_d, hw_med, 0.7, sand_bed=water.has_sea)
     if road_ceiling is not None:
@@ -754,6 +804,19 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
             log("  Landmarks planned up side streets: " + up)
     if plan is not None:
         hs.finish_landmarks(plan)
+    # Settlements and their house palettes (regions.py, S2): from the built-up runs, the side streets and the
+    # map's buildings; every grid cell near one takes its palette.
+    if region_grid is not None:
+        t0 = time.perf_counter()
+        setl = regmod.find_settlements(route, plan, region_grid, streets, osm_buildings, town_ctx)
+        for s_ in setl:
+            regmod.palette(region_table, region_grid, s_)
+        region_grid.set_settlements(setl)
+        t_reg += time.perf_counter() - t0
+        log(f"  Settlements: {len(setl)}" + (" (" + "; ".join(
+            f"{s_['size']} at km {s_['s0'] / 1000.0:.1f} in {region_table.regions[int(s_['region'])]['id']}: "
+            f"{regmod.FINISHES[int(s_['main'])]} houses, some {regmod.FINISHES[int(s_['second'])]}, {s_['stone']} stone"
+            for s_ in setl) + ")" if setl else "") + f"; the regions took {t_reg:.2f} s")
     street_tree = None
     scatter_tree = route_tree
     if streets:
@@ -794,7 +857,11 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
            "route_tree": scatter_tree, "scatter_reach": scatter_reach, "state_dir": state_dir,
            "street_tree": street_tree, "streets": streets,
            "turn_clear": [(cx, cz, cr + chw + 2.5) for cx, cz, cr, _cy, chw in route.turn_circles()],
-           "rail_clear": railmod.clear_circles(rail_br), "rural": rural, "footing": footing}
+           "rail_clear": railmod.clear_circles(rail_br), "rural": rural, "footing": footing,
+           # British worlds (None otherwise): the regions, and the grid whose moor line the roadside zones follow
+           # (None when --upland set one height)
+           "region_grid": region_grid, "region_table": region_table,
+           "moor_grid": region_grid if not upland_given else None}
     # The house plots are worked out once here, not again in every worker.
     if plan is not None:
         for sd in (-1, 1):
@@ -861,6 +928,10 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
                 # Where the houses' drives meet the road ([[s0, s1], ...] per side): dropped kerbs.
                 "crossovers_left": sorted(set(crossovers.get(-1, []))),
                 "crossovers_right": sorted(set(crossovers.get(1, []))),
+                # What grazes the fields behind each side's boundary ([[s0, s1, code]]: 0 no stock / crops,
+                # 1 sheep, 2 cattle; plan.py pasture).
+                "pasture_left": [[a, b_, int(v)] for v, a, b_ in regmod.value_runs(plan.pasture[0], s_arr)],
+                "pasture_right": [[a, b_, int(v)] for v, a, b_ in regmod.value_runs(plan.pasture[1], s_arr)],
             },
             "junctions": j_meta,
             # Traffic signals from the map ([{s, nodes}]; present = the game uses these, not its guesses)
@@ -887,6 +958,8 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
             m["climb"] = climb_record
         if journey is not None:
             m["journey"] = dict(journey.get("meta") or {})
+        if region_grid is not None:
+            m["regions"] = region_grid.manifest(s_arr, plan_regions["idx"])
         return m
 
     j_meta = None
