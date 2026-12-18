@@ -198,11 +198,9 @@ func set_routes(worlds: Array, route_indices: Array, selected_world_idx: int) ->
 func set_minimap_world(w: WorldData) -> void:
 	if minimap == null or w == null:
 		return
-	var pose := w.pose_at(0.0)
-	minimap.set_world(w)
-	minimap.pos = pose["pos"]
-	minimap.heading = pose["flat_forward"]
-	minimap.queue_redraw()
+	# The menu passes a route-only preview (WorldData.load_route), which has no smoothed headings, so
+	# pose_at() fails on it. show_start() reads the first two route samples, as the menu's other maps do.
+	minimap.show_start(w)
 	if _minimap_title != null:
 		_minimap_title.text = w.name.to_upper()
 
