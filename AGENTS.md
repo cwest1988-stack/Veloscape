@@ -4,6 +4,10 @@ Open game_hd2d/project.godot with Godot 4.7.2. Keep the project inside this chec
 
 The game uses the Heatherwick street assets and the Garage v14 models. Keep all ten files in assets/models/garage_v14. Each is a complete animated rider and bike. The Garage and the road share scripts/garage_pair.gd under game_hd2d. The Classic Road option uses the older rider code.
 
+## Backlog
+
+Work is listed in BACKLOG.md. Read it before starting. Take the top unowned item under Now unless told otherwise and put your name on it. Keep to one item per commit, with the item's ID in the commit message. If you find another problem on the way, add it to the Inbox there and leave it for its own commit. Move finished items to Done with the date and commit.
+
 ## Smoke test
 
 With Godot 4.7.2 on PATH, from the repository root run
