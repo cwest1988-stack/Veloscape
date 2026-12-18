@@ -25,11 +25,13 @@ const Badges := preload("res://scripts/badges.gd")
 const GtUI := preload("res://scripts/gt_ui.gd")
 const GoRidePage := preload("res://scripts/go_ride_page.gd")
 const GoClimbPage := preload("res://scripts/go_climb_page.gd")
+const JourneysPage := preload("res://scripts/journeys_page.gd")
 var osk: PanelContainer      # the on-screen keyboard (text boxes work without a real one)
 var _gt_headers: Array = []
 var _city_page: Control
 var _go_ride_page: Control
 var _go_climb_page: Control
+var _journeys_page: Control
 
 const TAGLINE := "Ride your own roads, rebuilt in HD-2D"
 const DESCRIPTIONS := {
@@ -179,6 +181,7 @@ func _ready() -> void:
 	_build_ride()
 	_build_garage()
 	_build_routes()
+	_build_journeys()
 	_build_climbs()
 	_build_quests()
 	_build_shop()
@@ -340,7 +343,7 @@ func _show_page(name: String) -> void:
 	_page = name
 	for k in _pages:
 		(_pages[k] as Control).visible = k == name
-	var full_art_pages := ["city", "routes", "top_climbs", "velodrome", "coffee", "progression_store"]
+	var full_art_pages := ["city", "routes", "journeys", "top_climbs", "velodrome", "coffee", "progression_store"]
 	_menu_backdrop.visible = not (name in full_art_pages) and not overlay
 	_shade_left.visible = name == "title"
 	_shade_full.visible = name != "title" and not (name in full_art_pages)
@@ -356,12 +359,21 @@ func _show_page(name: String) -> void:
 	elif name == "routes":
 		if is_instance_valid(_go_ride_page):
 			_go_ride_page.call("refresh_meta")
+	elif name == "journeys":
+		if is_instance_valid(_journeys_page):
+			_journeys_page.call("refresh")
 	elif name == "top_climbs":
 		if is_instance_valid(_go_climb_page):
 			_go_climb_page.call("refresh", worlds)
 	elif name == "velodrome" or name == "coffee":
 		if city_destinations.has(name):
 			city_destinations[name].refresh(name, worlds, workouts)
+	elif name == "progression_store":
+		if is_instance_valid(progression_store):
+			progression_store.refresh()
+	elif name == "garage":
+		if is_instance_valid(progression_garage):
+			progression_garage.call("refresh_unlocked")
 	elif name == "title":
 		_refresh_title_meta()
 	elif name == "ride":
@@ -376,6 +388,8 @@ func _show_page(name: String) -> void:
 	var f: Control = _focus_first.get(name)
 	if name == "routes":
 		f = _go_ride_page.focus_first
+	elif name == "journeys":
+		f = _journeys_page.focus_first
 	elif name == "top_climbs":
 		f = _go_climb_page.focus_first
 	if f is SpinBox:
@@ -422,6 +436,8 @@ func open_overlay(page: String) -> void:
 	_show_page(page)
 
 func _back() -> void:
+	if _page == "progression_store" and is_instance_valid(progression_store) and progression_store.go_back():
+		return
 	if overlay:
 		overlay = false
 		visible = false
@@ -446,18 +462,18 @@ func _build_progression_store() -> void:
 	progression_store.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	progression_store.wallet_changed.connect(_refresh_gt_headers)
 	progression_store.open_garage_requested.connect(func():
-		progression_garage.call("_apply")
+		progression_garage.call("refresh_unlocked")
 		_show_page("garage"))
 	scroll.add_child(progression_store)
 
-func _open_progression_store(store: String) -> void:
-	progression_store.store = store
-	progression_store.refresh()
+func _open_progression_store(store: String, brand := "") -> void:
+	progression_store.open_department(store, brand)
 	_show_page("progression_store")
 
 const CityDestination := preload("res://scripts/city_destination.gd")
 var city_destinations := {}
 var city_wallet: Label
+var selected_velodrome_slug := "velodrome-lee-valley"
 
 func _build_city_destinations() -> void:
 	for key in ["velodrome", "coffee"]:
@@ -474,6 +490,17 @@ func _build_city_destinations() -> void:
 		panel.built_in_requested.connect(func(): _show_page("top_climbs"))
 		panel.workouts_requested.connect(func(): _show_page("workouts"))
 		panel.challenges_requested.connect(func(): _open_progression_store("challenges"))
+		panel.velodrome_venue_changed.connect(func(slug: String):
+			selected_velodrome_slug = slug)
+		panel.velodrome_free_ride_requested.connect(func(slug: String):
+			selected_velodrome_slug = slug
+			selected_workout = -1
+			start_ride.emit(_velodrome_world_dir(slug), {}, 0.0))
+		panel.velodrome_workout_requested.connect(func(wk_idx: int, slug: String):
+			selected_velodrome_slug = slug
+			if wk_idx >= 0 and wk_idx < workouts.size():
+				selected_workout = wk_idx
+				start_ride.emit(_velodrome_world_dir(slug), workouts[wk_idx], 0.0))
 		panel.climb_requested.connect(func(path: String, start_m: float, end_m: float):
 			start_ride.emit(path, {"isolated_climb_end": end_m}, maxf(0.0, start_m - 1.0) / 1000.0))
 		city_destinations[key] = panel
@@ -482,10 +509,12 @@ func _open_city_destination(destination: String) -> void:
 	match destination:
 		"garage":
 			if progression_garage != null:
-				progression_garage.call("_apply")
+				progression_garage.call("refresh_unlocked")
 			_show_page("garage")
 		"ride":
 			_show_page("routes")
+		"journeys":
+			_show_page("journeys")
 		"top_climbs":
 			_show_page("top_climbs")
 		"velodrome", "coffee":
@@ -496,7 +525,7 @@ func _open_city_destination(destination: String) -> void:
 func _on_city_tool(action: String) -> void:
 	match action:
 		"shops":
-			_open_progression_store("collection")
+			_open_progression_store("bikes")
 		"devices":
 			_show_page("devices")
 		"settings":
@@ -512,6 +541,15 @@ func _build_city() -> void:
 	city.destination.connect(_open_city_destination)
 	city.tool_action.connect(_on_city_tool)
 	_focus_first["city"] = city.focus_first
+
+
+func _build_journeys() -> void:
+	var page := _page_root("journeys")
+	_journeys_page = JourneysPage.new()
+	page.add_child(_journeys_page)
+	_journeys_page.back_requested.connect(_back)
+	_journeys_page.start_journey_requested.connect(func(jy: Dictionary, d: float):
+		_start_journey(jy, d))
 
 func _build_title() -> void:
 	var pg := _page_root("title")
@@ -1069,7 +1107,7 @@ func _build_garage() -> void:
 	var shops_btn := Button.new()
 	shops_btn.text = "BIKE & GEAR SHOPS  ▸"
 	GtUI.style_pill_button(shops_btn, true, 18)
-	shops_btn.pressed.connect(func(): _open_progression_store("collection"))
+	shops_btn.pressed.connect(func(): _open_progression_store("bikes"))
 	UIWidgets.place(shops_btn, 0.5, 0.0, -130, 96, 260, 40)
 	pg.add_child(shops_btn)
 	_focus_first["garage"] = g.focus_first
@@ -1200,15 +1238,29 @@ func _update_ride_page() -> void:
 		_ride_mode.text = "Free ride: the trainer follows the gradient"
 	else:
 		var wk: Dictionary = workouts[selected_workout]
-		_ride_mode.text = "Workout: %s" % wk["name"]
+		_ride_mode.text = "Workout: %s   ·   Venue: Lee Valley VeloPark, London (250m)" % wk["name"]
 	start_btn.disabled = worlds.is_empty()
 
+func _is_velodrome(w: Dictionary) -> bool:
+	if str(w.get("kind", "")) == "velodrome":
+		return true
+	var r = w.get("route")
+	return typeof(r) == TYPE_DICTIONARY and str((r as Dictionary).get("kind", "")) == "velodrome"
+
+func _velodrome_world_dir(slug := "") -> String:
+	var want := slug if slug != "" else selected_velodrome_slug
+	for w in worlds:
+		if str(w.get("dir", "")).get_file() == want:
+			return str(w["dir"])
+	return Settings.worlds_dir().path_join(want)
+
 func _on_start() -> void:
+	if selected_workout >= 0 and selected_workout < workouts.size():
+		start_ride.emit(_velodrome_world_dir(), workouts[selected_workout], 0.0)
+		return
 	if selected_world < 0 or selected_world >= worlds.size():
 		return
 	var wk := {}
-	if selected_workout >= 0:
-		wk = workouts[selected_workout]
 	var km := start_spin.value
 	var cl = worlds[selected_world].get("climb")
 	if typeof(cl) == TYPE_DICTIONARY:
@@ -1677,7 +1729,7 @@ func refresh_worlds() -> void:
 	_route_rows = []
 	for i in worlds.size():
 		var w: Dictionary = worlds[i]
-		if _is_climb(w):
+		if _is_climb(w) or _is_velodrome(w):
 			continue
 		var r: Dictionary = w["route"]
 		_route_rows.append(i)
@@ -2782,12 +2834,12 @@ func _build_workouts() -> void:
 	workout_list.item_activated.connect(func(_i): _use_workout())
 	left.add_child(workout_list)
 	_focus_first["workouts"] = workout_list
-	var hint := UIWidgets.ink_label("Put Zwift .zwo files in the workouts folder to add more.", 16, UIWidgets.INK_MUTED)
+	var hint := UIWidgets.ink_label("All structured workouts take place inside Lee Valley VeloPark, London (250 m banked indoor velodrome). Put Zwift .zwo files in the workouts folder to add more.", 16, UIWidgets.INK_MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD
 	left.add_child(hint)
 
 	var right := _card(pg, 1.0, 0.0, -1190, 160, 1110, 760)
-	right.add_child(_small("WORKOUT"))
+	right.add_child(_small("WORKOUT  ·  LEE VALLEY VELOPARK, LONDON"))
 	_wk_name = UIWidgets.ink_label("", 40, UIWidgets.INK)
 	_wk_name.add_theme_font_override("font", HudKit.num())
 	right.add_child(_wk_name)
@@ -2801,7 +2853,7 @@ func _build_workouts() -> void:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right.add_child(spacer)
-	var use := _big_button("USE THIS AND SET UP THE RIDE", true)
+	var use := _big_button("START WORKOUT IN LEE VALLEY VELODROME", true)
 	use.pressed.connect(_use_workout)
 	right.add_child(use)
 
@@ -2837,7 +2889,10 @@ func _on_workout_selected(i: int) -> void:
 func _use_workout() -> void:
 	var sel := workout_list.get_selected_items()
 	selected_workout = (sel[0] - 1) if not sel.is_empty() else -1
-	_show_page("ride")
+	if selected_workout >= 0 and selected_workout < workouts.size():
+		start_ride.emit(_velodrome_world_dir(), workouts[selected_workout], 0.0)
+	else:
+		_show_page("ride")
 
 # --------------------------------------------------------------------------- devices page
 func _build_devices() -> void:

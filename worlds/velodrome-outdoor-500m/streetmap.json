@@ -1,0 +1,18 @@
+{
+  "attribution": "500m Outdoor Concrete Velodrome",
+  "file": "streetmap.png",
+  "levels": [
+    {
+      "file": "streetmap.png",
+      "mpp": 0.53125,
+      "x0": -136.0,
+      "x1": 136.0,
+      "z0": -136.0,
+      "z1": 136.0
+    }
+  ],
+  "x0": -136.0,
+  "x1": 136.0,
+  "z0": -136.0,
+  "z1": 136.0
+}

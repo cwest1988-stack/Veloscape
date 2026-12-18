@@ -26,9 +26,21 @@ const SETS := {
 }
 const CELL_ROW := 60.0
 const CELL_HOUSE := 14.0
-const CACHE_V := 3  # Includes a position-only shadow mesh with matching LODs.
+const CACHE_V := 4  # Position-only shadow mesh + UV2 window cluster IDs.
+const PNG_V := 5    # Day/night window PNG atlas version (independent of geometry cache).
+const VOXEL_SHADER := preload("res://shaders/voxel_house.gdshader")
+const CELL_PX := 160
+const KIND_NONE := 0
+const KIND_WIN := 1
+const KIND_DOOR := 2
+const KIND_LAMP := 3
+const KIND_SHOP := 4
 
 static var _cache := {}
+static var _mat_cache := {}                # glb path -> {"mat": ShaderMaterial, "cell_kinds": Dictionary}
+static var _canon_loaded := false
+static var _canon_dark_win: Image = null   # Canonical 32x32 unlit reflective window sprite
+static var _canon_lit_glow: Image = null   # Canonical 32x32 warm 4-pane night glow sprite
 
 static func apply(lib: MeshLib) -> void:
 	if OS.get_cmdline_user_args().has("--no-voxel-houses"):
@@ -207,22 +219,33 @@ static func _house(path: String, card: Dictionary) -> ArrayMesh:
 	var cdir := Settings.cache_dir().path_join("voxel")
 	DirAccess.make_dir_recursive_absolute(cdir)
 	var stamp := str(FileAccess.get_modified_time(path))
-	var cfile := cdir.path_join("%s_%s_w%d_f%d_v%d.res" % [path.get_file().get_basename(), stamp, int(want_w * 100.0), int(front * 100.0), 2 if Settings.lite else CACHE_V])
+	var base := path.get_file().get_basename()
+	var cfile := cdir.path_join("%s_%s_w%d_f%d_v%d.res" % [base, stamp, int(want_w * 100.0), int(front * 100.0), (CACHE_V + 100) if Settings.lite else CACHE_V])
+	var day_png := cdir.path_join("%s_%s_v%d_day.png" % [base, stamp, PNG_V])
+	var glow_png := cdir.path_join("%s_%s_v%d_glow.png" % [base, stamp, PNG_V])
 	var m: ArrayMesh = null
+	var shmat: ShaderMaterial = null
 	if FileAccess.file_exists(cfile):
 		m = ResourceLoader.load(cfile, "", ResourceLoader.CACHE_MODE_IGNORE) as ArrayMesh
-	if m == null:
+	if FileAccess.file_exists(day_png) and FileAccess.file_exists(glow_png):
+		shmat = _load_cached_material(path, day_png, glow_png)
+	if m == null or shmat == null:
 		var src := CustomModels._read_mesh(path)
 		if src == null:
 			push_warning("Voxel houses: could not read " + path)
 			_cache[key] = null
 			return null
-		var ab := src.get_aabb()
-		var want := want_w if want_w > 0.0 else ab.size.x
-		var s := clampf(want / ab.size.x, 0.75, 1.0)
-		var z := front - s * (ab.position.z + ab.size.z)
-		m = _lod_mesh(src, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(0.0, 0.0, z)))
-		ResourceSaver.save(m, cfile)
+		var info := _build_material_for_path(path, src, day_png, glow_png)
+		shmat = info["mat"] as ShaderMaterial
+		if m == null:
+			var ab := src.get_aabb()
+			var want := want_w if want_w > 0.0 else ab.size.x
+			var s := clampf(want / ab.size.x, 0.75, 1.0)
+			var z := front - s * (ab.position.z + ab.size.z)
+			m = _lod_mesh(src, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(0.0, 0.0, z)), info["cell_kinds"], shmat != null)
+			ResourceSaver.save(m, cfile)
+	if shmat != null and m.get_surface_count() > 0:
+		m.surface_set_material(0, shmat)
 	for si in m.get_surface_count():
 		var mat := m.surface_get_material(si) as BaseMaterial3D
 		if mat != null:
@@ -230,8 +253,32 @@ static func _house(path: String, card: Dictionary) -> ArrayMesh:
 	_cache[key] = m
 	return m
 
+static func _load_cached_material(path: String, day_png: String, glow_png: String) -> ShaderMaterial:
+	if _mat_cache.has(path):
+		return (_mat_cache[path] as Dictionary).get("mat") as ShaderMaterial
+	var day_img := Image.load_from_file(day_png)
+	var glow_img := Image.load_from_file(glow_png)
+	if day_img == null or glow_img == null:
+		return null
+	day_img.generate_mipmaps()
+	glow_img.generate_mipmaps()
+	var shmat := ShaderMaterial.new()
+	shmat.shader = VOXEL_SHADER
+	shmat.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(day_img))
+	shmat.set_shader_parameter("glow_tex", ImageTexture.create_from_image(glow_img))
+	_mat_cache[path] = {"mat": shmat, "cell_kinds": {}}
+	return shmat
+
+static func _build_material_for_path(path: String, src: ArrayMesh, day_png: String, glow_png: String) -> Dictionary:
+	if _mat_cache.has(path) and not ((_mat_cache[path] as Dictionary).get("cell_kinds", {}) as Dictionary).is_empty():
+		return _mat_cache[path]
+	var src_mat := src.surface_get_material(0) if src.get_surface_count() > 0 else null
+	var prep := _prepare_window_material(src_mat, day_png, glow_png)
+	_mat_cache[path] = prep
+	return prep
+
 ## The model moved into place, with levels of detail made by Godot's mesh simplifier (picked by distance on screen).
-static func _lod_mesh(src: ArrayMesh, t: Transform3D) -> ArrayMesh:
+static func _lod_mesh(src: ArrayMesh, t: Transform3D, cell_kinds: Dictionary, strip_mat0: bool) -> ArrayMesh:
 	var im := ImporterMesh.new()
 	var nb := t.basis.inverse().transposed()
 	for si in src.get_surface_count():
@@ -246,12 +293,304 @@ static func _lod_mesh(src: ArrayMesh, t: Transform3D) -> ArrayMesh:
 				n[i] = (nb * n[i]).normalized()
 			arr[Mesh.ARRAY_NORMAL] = n
 		arr[Mesh.ARRAY_TANGENT] = null
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, src.surface_get_material(si))
+		if si == 0 and not cell_kinds.is_empty() and arr[Mesh.ARRAY_TEX_UV] != null:
+			arr[Mesh.ARRAY_TEX_UV2] = _assign_window_uv2(v, arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], cell_kinds)
+		var out_mat: Material = null if (si == 0 and strip_mat0) else src.surface_get_material(si)
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, out_mat)
 	im.generate_lods(25.0, 60.0, [])
 	var model := im.get_mesh()
 	if not Settings.lite:
 		model.shadow_mesh = _shadow_mesh(im)
 	return model
+
+static func _to_rgba8(tex: Texture2D) -> Image:
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null:
+		return null
+	img = img.duplicate() as Image
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
+## Grab the pack's canonical 32x32 dark reflective window sprite and 32x32 lit glow mask once lazily.
+static func _ensure_canon_sprites() -> void:
+	if _canon_loaded:
+		return
+	_canon_loaded = true
+	var ref_path := Settings.assets_dir().path_join("models_voxel/semi/01_Red_Brick_Classic.glb")
+	if not FileAccess.file_exists(ref_path):
+		return
+	var ref_mesh := CustomModels._read_mesh(ref_path)
+	if ref_mesh == null or ref_mesh.get_surface_count() == 0:
+		return
+	var smat := ref_mesh.surface_get_material(0) as StandardMaterial3D
+	if smat == null:
+		return
+	var alb := _to_rgba8(smat.albedo_texture)
+	var em := _to_rgba8(smat.emission_texture)
+	if alb == null or em == null or alb.get_width() != 1280 or alb.get_height() != 1280:
+		return
+	var cls := _classify_atlas(alb, em)
+	for entry in cls["dark_wins"]:
+		if bool(entry["framed"]):
+			_canon_dark_win = alb.get_region(Rect2i(int(entry["x"]), int(entry["y"]), 32, 32))
+			break
+	if not (cls["lit_wins"] as Array).is_empty():
+		var lw: Dictionary = cls["lit_wins"][0]
+		_canon_lit_glow = em.get_region(Rect2i(int(lw["x"]), int(lw["y"]), 32, 32))
+
+## Inspect the 8x8 (160x160) atlas cells of a voxel building to classify every window, door, lantern, and shopfront.
+static func _classify_atlas(alb: Image, em: Image) -> Dictionary:
+	var dark_wins: Array = []
+	var lit_wins: Array = []
+	var lit_doors: Array = []
+	var full_ems: Array = []
+	var shops: Array = []
+	for r in 8:
+		for c in 8:
+			var x0 := c * CELL_PX
+			var y0 := r * CELL_PX
+			var ec := em.get_pixel(x0 + 80, y0 + 80)
+			if ec.r + ec.g + ec.b > 0.08:
+				full_ems.append({"r": r, "c": c, "x": x0, "y": y0})
+				continue
+			var cc := alb.get_pixel(x0 + 80, y0 + 80)
+			if cc.r + cc.g + cc.b >= 0.03:
+				continue
+			var c00 := alb.get_pixel(x0 + 2, y0 + 2)
+			var c88 := alb.get_pixel(x0 + 8, y0 + 8)
+			if c00.r + c00.g + c00.b + c88.r + c88.g + c88.b < 0.05:
+				continue
+			var top_glow := 0
+			var bot_glow := 0
+			var far_glow := 0
+			var far_pix := 0
+			var blue_pix := 0
+			for yy in range(0, 60, 2):
+				for xx in range(0, 60, 2):
+					var cp := alb.get_pixel(x0 + xx, y0 + yy)
+					var ep := em.get_pixel(x0 + xx, y0 + yy)
+					var is_c := cp.r + cp.g + cp.b > 0.04
+					var is_e := ep.r + ep.g + ep.b > 0.08
+					if xx >= 34 or yy >= 34:
+						if is_c:
+							far_pix += 1
+						if is_e:
+							far_glow += 1
+					else:
+						if is_e:
+							if yy < 16:
+								top_glow += 1
+							else:
+								bot_glow += 1
+						if is_c and cp.b > cp.r + 0.047 and cp.b > 0.29:
+							blue_pix += 1
+			if far_glow > 5:
+				shops.append({"r": r, "c": c, "x": x0, "y": y0})
+			elif top_glow >= 25 and bot_glow >= 15:
+				lit_wins.append({"r": r, "c": c, "x": x0, "y": y0})
+			elif top_glow + bot_glow >= 4:
+				lit_doors.append({"r": r, "c": c, "x": x0, "y": y0})
+			elif far_pix == 0 and blue_pix >= 20:
+				var mid := alb.get_pixel(x0 + 15, y0 + 15)
+				dark_wins.append({"r": r, "c": c, "x": x0, "y": y0, "framed": mid.r > mid.b + 0.05})
+	return {"dark_wins": dark_wins, "lit_wins": lit_wins, "lit_doors": lit_doors, "full_ems": full_ems, "shops": shops}
+
+## Convert a GLB's always-emissive StandardMaterial3D into our day/night random-window ShaderMaterial.
+static func _prepare_window_material(src_mat: Material, day_png: String, glow_png: String) -> Dictionary:
+	var smat := src_mat as StandardMaterial3D
+	if smat == null or smat.albedo_texture == null or smat.emission_texture == null:
+		return {"mat": null, "cell_kinds": {}}
+	var alb := _to_rgba8(smat.albedo_texture)
+	var em := _to_rgba8(smat.emission_texture)
+	if alb == null or em == null or alb.get_width() != 1280 or alb.get_height() != 1280:
+		return {"mat": null, "cell_kinds": {}}
+	_ensure_canon_sprites()
+	var cls := _classify_atlas(alb, em)
+	var dark_wins: Array = cls["dark_wins"]
+	var lit_wins: Array = cls["lit_wins"]
+	var lit_doors: Array = cls["lit_doors"]
+	var full_ems: Array = cls["full_ems"]
+	var shops: Array = cls["shops"]
+
+	# Prefer this model's own 32x32 dark window & lit glow sprites, falling back to canonical copies.
+	var dark_ref: Image = _canon_dark_win
+	for dw in dark_wins:
+		if bool(dw["framed"]):
+			dark_ref = alb.get_region(Rect2i(int(dw["x"]), int(dw["y"]), 32, 32))
+			break
+	var glow_ref: Image = _canon_lit_glow
+	if not lit_wins.is_empty():
+		var lw0: Dictionary = lit_wins[0]
+		glow_ref = em.get_region(Rect2i(int(lw0["x"]), int(lw0["y"]), 32, 32))
+
+	var cell_kinds := {}
+	# 1. Baked-lit 32x32 windows -> dark reflective blue glass by day, warm 4-pane glow at night.
+	for lw in lit_wins:
+		var x0 := int(lw["x"])
+		var y0 := int(lw["y"])
+		if dark_ref != null:
+			alb.blit_rect(dark_ref, Rect2i(0, 0, 32, 32), Vector2i(x0, y0))
+		cell_kinds[int(lw["r"]) * 8 + int(lw["c"])] = KIND_WIN
+
+	# 2. Originally-dark 32x32 windows -> keep dark glass by day, add warm glow mask so they can light up at night!
+	for dw in dark_wins:
+		var x0 := int(dw["x"])
+		var y0 := int(dw["y"])
+		if bool(dw["framed"]) and glow_ref != null:
+			em.blit_rect(glow_ref, Rect2i(0, 0, 32, 32), Vector2i(x0, y0))
+		else:
+			# Frameless modern shop/cafe blue glass pane: warm interior glow across the pane
+			em.fill_rect(Rect2i(x0 + 1, y0 + 1, 30, 30), Color(0.82, 0.62, 0.30, 1.0))
+		cell_kinds[int(dw["r"]) * 8 + int(dw["c"])] = KIND_WIN
+
+	# 3. Front doors with small lit glass panes -> replace bright yellow glass in daytime albedo with dark reflective glass.
+	for ld in lit_doors:
+		var x0 := int(ld["x"])
+		var y0 := int(ld["y"])
+		for yy in 32:
+			for xx in 32:
+				var ep := em.get_pixel(x0 + xx, y0 + yy)
+				if ep.r + ep.g + ep.b > 0.08:
+					var streak := ((xx + yy) % 7 == 0)
+					alb.set_pixel(x0 + xx, y0 + yy, Color(0.28, 0.38, 0.50, 1.0) if streak else Color(0.10, 0.16, 0.24, 1.0))
+		cell_kinds[int(ld["r"]) * 8 + int(ld["c"])] = KIND_DOOR
+
+	# 4. Full 160x160 emissive tiles (porch lanterns / light boxes) -> unlit frosted glass by day, warm lantern at night.
+	for fe in full_ems:
+		var x0 := int(fe["x"])
+		var y0 := int(fe["y"])
+		alb.fill_rect(Rect2i(x0, y0, CELL_PX, CELL_PX), Color(0.56, 0.59, 0.62, 1.0))
+		cell_kinds[int(fe["r"]) * 8 + int(fe["c"])] = KIND_LAMP
+
+	# 5. Shopfront / pub display windows -> natural shaded interior glass by day, warmly lit at night.
+	for sp in shops:
+		var x0 := int(sp["x"])
+		var y0 := int(sp["y"])
+		for yy in 60:
+			for xx in 60:
+				var ep := em.get_pixel(x0 + xx, y0 + yy)
+				if ep.r + ep.g + ep.b > 0.08:
+					var cp := alb.get_pixel(x0 + xx, y0 + yy)
+					alb.set_pixel(x0 + xx, y0 + yy, Color(cp.r * 0.34, cp.g * 0.40, cp.b * 0.52, 1.0))
+		cell_kinds[int(sp["r"]) * 8 + int(sp["c"])] = KIND_SHOP
+
+	alb.save_png(day_png)
+	em.save_png(glow_png)
+	alb.generate_mipmaps()
+	em.generate_mipmaps()
+	var shmat := ShaderMaterial.new()
+	shmat.shader = VOXEL_SHADER
+	shmat.set_shader_parameter("albedo_tex", ImageTexture.create_from_image(alb))
+	shmat.set_shader_parameter("glow_tex", ImageTexture.create_from_image(em))
+	return {"mat": shmat, "cell_kinds": cell_kinds}
+
+static func _uf_find(parent: PackedInt32Array, x: int) -> int:
+	var r := x
+	while parent[r] != r:
+		r = parent[r]
+	var cur := x
+	while parent[cur] != r:
+		var nxt := parent[cur]
+		parent[cur] = r
+		cur = nxt
+	return r
+
+## Group adjacent window/door/lantern/shopfront triangles into discrete clusters and encode (cluster_id, prob) in UV2.
+static func _assign_window_uv2(v: PackedVector3Array, uv: PackedVector2Array, idx, cell_kinds: Dictionary) -> PackedVector2Array:
+	var uv2 := PackedVector2Array()
+	uv2.resize(v.size())
+	uv2.fill(Vector2.ZERO)
+	var tri_count: int = (idx.size() / 3) if idx != null else (v.size() / 3)
+	var wins: Array = []   # {i0, i1, i2, kind, min_p, max_p}
+	for t in tri_count:
+		var i0: int = idx[t * 3] if idx != null else t * 3
+		var i1: int = idx[t * 3 + 1] if idx != null else t * 3 + 1
+		var i2: int = idx[t * 3 + 2] if idx != null else t * 3 + 2
+		var u_avg := (uv[i0].x + uv[i1].x + uv[i2].x) / 3.0
+		var v_avg := (uv[i0].y + uv[i1].y + uv[i2].y) / 3.0
+		var col := clampi(int(floor(u_avg * 8.0)), 0, 7)
+		var row := clampi(int(floor(v_avg * 8.0)), 0, 7)
+		var kind: int = cell_kinds.get(row * 8 + col, KIND_NONE)
+		if kind == KIND_NONE:
+			continue
+		var p0 := v[i0]
+		var p1 := v[i1]
+		var p2 := v[i2]
+		var mn := Vector3(minf(p0.x, minf(p1.x, p2.x)), minf(p0.y, minf(p1.y, p2.y)), minf(p0.z, minf(p1.z, p2.z)))
+		var mx := Vector3(maxf(p0.x, maxf(p1.x, p2.x)), maxf(p0.y, maxf(p1.y, p2.y)), maxf(p0.z, maxf(p1.z, p2.z)))
+		wins.append({"i0": i0, "i1": i1, "i2": i2, "kind": kind, "mn": mn, "mx": mx})
+	var n := wins.size()
+	if n == 0:
+		return uv2
+	var parent := PackedInt32Array()
+	parent.resize(n)
+	for i in n:
+		parent[i] = i
+	# Spatial hash grid (cell = 1.6 m) so clustering stays O(n) even on large apartment blocks.
+	var grid := {}
+	const GCELL := 1.6
+	for i in n:
+		var a: Dictionary = wins[i]
+		var ak: int = a["kind"]
+		var pad_xz := 1.2 if ak == KIND_SHOP else (0.35 if ak == KIND_LAMP else 0.45)
+		var pad_y := 0.60 if ak == KIND_SHOP else (0.35 if ak == KIND_LAMP else 0.25)
+		var amn: Vector3 = a["mn"]
+		var amx: Vector3 = a["mx"]
+		var gx0 := floori((amn.x - pad_xz) / GCELL)
+		var gx1 := floori((amx.x + pad_xz) / GCELL)
+		var gy0 := floori((amn.y - pad_y) / GCELL)
+		var gy1 := floori((amx.y + pad_y) / GCELL)
+		var gz0 := floori((amn.z - pad_xz) / GCELL)
+		var gz1 := floori((amx.z + pad_xz) / GCELL)
+		for gx in range(gx0, gx1 + 1):
+			for gy in range(gy0, gy1 + 1):
+				for gz in range(gz0, gz1 + 1):
+					var gk := Vector3i(gx, gy, gz)
+					if grid.has(gk):
+						var bucket: PackedInt32Array = grid[gk]
+						for j in bucket:
+							var b: Dictionary = wins[j]
+							if int(b["kind"]) != ak:
+								continue
+							var bmn: Vector3 = b["mn"]
+							var bmx: Vector3 = b["mx"]
+							if amn.x - pad_xz <= bmx.x and amx.x + pad_xz >= bmn.x \
+									and amn.y - pad_y <= bmx.y and amx.y + pad_y >= bmn.y \
+									and amn.z - pad_xz <= bmx.z and amx.z + pad_xz >= bmn.z:
+								var ra := _uf_find(parent, i)
+								var rb := _uf_find(parent, j)
+								if ra != rb:
+									parent[rb] = ra
+		for gx in range(floori(amn.x / GCELL), floori(amx.x / GCELL) + 1):
+			for gy in range(floori(amn.y / GCELL), floori(amx.y / GCELL) + 1):
+				for gz in range(floori(amn.z / GCELL), floori(amx.z / GCELL) + 1):
+					var ck := Vector3i(gx, gy, gz)
+					if not grid.has(ck):
+						grid[ck] = PackedInt32Array([i])
+					else:
+						var bk: PackedInt32Array = grid[ck]
+						bk.append(i)
+						grid[ck] = bk
+	var root_to_id := {}
+	var next_id := 1
+	for i in n:
+		var r := _uf_find(parent, i)
+		if not root_to_id.has(r):
+			root_to_id[r] = next_id
+			next_id += 1
+		var cid := float(root_to_id[r])
+		var k: int = wins[i]["kind"]
+		var prob := 0.45 if k == KIND_WIN else (0.45 if k == KIND_DOOR else (0.62 if k == KIND_LAMP else 0.80))
+		var val := Vector2(cid, prob)
+		uv2[int(wins[i]["i0"])] = val
+		uv2[int(wins[i]["i1"])] = val
+		uv2[int(wins[i]["i2"])] = val
+	return uv2
 
 static func _shadow_indices(indices: PackedInt32Array, lookup: PackedInt32Array) -> PackedInt32Array:
 	var out := PackedInt32Array()

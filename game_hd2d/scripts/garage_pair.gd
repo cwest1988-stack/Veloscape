@@ -1,7 +1,7 @@
 extends Node3D
 ## Garage v14. Each GLB contains a complete rider, bike and animated skeleton.
 const BIKES := {"supersix_54":"Cannondale", "rb_road":"Original", "canyon_endurace":"Canyon",
-	"kinesis_aithein":"Kinesis", "wilier":"Wilier"}
+	"kinesis_aithein":"Kinesis", "wilier":"Wilier", "gif_road":"Original"}
 const PAINT := ["Endurace","Bianco","Ballistec","Original","Aithein"]
 const R := 0.341
 const SPAN := 0.9858
@@ -20,6 +20,7 @@ var player: AnimationPlayer
 var rig: Skeleton3D
 var wheels: Array[int] = []
 var head: int
+var frame_bone: int = -1
 var clip := ""
 var phase := 0.0
 var display := false
@@ -47,6 +48,7 @@ func build(host, preview: bool) -> bool:
 	player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	wheels = [rig.find_bone("RearWheel"),rig.find_bone("FrontWheel")]
 	head = rig.find_bone("Head")
+	frame_bone = rig.find_bone("Frame")
 	if -1 in wheels or head < 0:
 		return false
 	for key in [IDLE, REST, START, SITTING, STANDING, RISE, SIT, FREE, EASE, STOP]:
@@ -67,6 +69,20 @@ func wheel_contacts() -> Array:
 
 func crown() -> Vector3:
 	return rig.global_transform * rig.get_bone_global_pose(head).origin + Vector3.UP * 0.22
+
+## World transform of the bike frame including animated lateral pedalling rock + corner lean.
+func frame_world_transform(host_bike: Node3D) -> Transform3D:
+	if rig == null or frame_bone < 0:
+		return host_bike.global_transform if host_bike != null else global_transform
+	# Frame is a root bone (parent == -1): get_bone_pose() is live immediately after player.seek(),
+	# whereas get_bone_global_pose() lags until Skeleton3D's deferred update.
+	var pose: Transform3D = rig.get_bone_pose(frame_bone)
+	if rig.get_bone_parent(frame_bone) >= 0:
+		rig.force_update_bone_child_transform(frame_bone)
+		pose = rig.get_bone_global_pose(frame_bone)
+	var rest: Transform3D = rig.get_bone_global_rest(frame_bone)
+	var delta_world: Transform3D = rig.global_transform * pose * rest.inverse() * rig.global_transform.inverse()
+	return delta_world * (host_bike.global_transform if host_bike != null else global_transform)
 
 func _dress(mi: MeshInstance3D, host) -> void:
 	var mesh := mi.mesh

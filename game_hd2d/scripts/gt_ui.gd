@@ -88,7 +88,7 @@ static func profile_summary() -> Dictionary:
 		lic = "CAT-3"
 	elif score >= 20:
 		lic = "CAT-4"
-	var bike_name := "Veloscape Basic"
+	var bike_name := "Basic Steel Bike"
 	var eq_bike: String = str((p.get("loadout", {}) as Dictionary).get("bike", "basic"))
 	for item in Profile.catalog():
 		if str(item.get("id", "")) == eq_bike:

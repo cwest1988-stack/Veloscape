@@ -1,0 +1,68 @@
+{
+  "city": "London, UK",
+  "created": "2026-12-17T18:30:00",
+  "format": 1,
+  "junctions": {
+    "arms": []
+  },
+  "kind": "velodrome",
+  "name": "500m Outdoor Velodrome",
+  "origin": {
+    "lat": 51.4512,
+    "lon": -0.0919
+  },
+  "roadside": {
+    "left": [],
+    "right": []
+  },
+  "route": {
+    "ascent": 0.0,
+    "climbs": [],
+    "closed": true,
+    "count": 501,
+    "descent": 0.0,
+    "file": "route.zf32",
+    "has_real_elevation": true,
+    "kind": "velodrome",
+    "length": 500.0,
+    "max_ele": 0.0,
+    "max_grade": 0.0,
+    "min_ele": 0.0,
+    "spacing": 1.0,
+    "stride": 8,
+    "turn_s": 0.0,
+    "turnarounds": []
+  },
+  "scatter": {},
+  "seed": 19480807,
+  "slug": "velodrome-outdoor-500m",
+  "sources": {
+    "elevation": "500m Outdoor Concrete Track",
+    "osm": false
+  },
+  "style": "velodrome",
+  "terrain": {
+    "base_nx": 33,
+    "base_nz": 33,
+    "base_res": 16.0,
+    "corridor": 180,
+    "height_max": 0.0,
+    "height_min": 0.0,
+    "hi_n": 257,
+    "hi_res": 2.0,
+    "i0": -1,
+    "i1": 0,
+    "j0": -1,
+    "j1": 0,
+    "margin": 260,
+    "origin_x": -256.0,
+    "origin_z": -256.0,
+    "scatter_reach": 0,
+    "snowline": 2400.0,
+    "tile_size": 512.0,
+    "tiles": [],
+    "treeline": 1500.0
+  },
+  "venue": "Outdoor 500m Park Velodrome",
+  "venue_style": "outdoor_500"
+}

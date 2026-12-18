@@ -142,19 +142,30 @@ void fragment() {
 			vec2 f = FRAGCOORD.xy * screen_px / VIEWPORT_SIZE;
 			ip = ivec2(floor((f - origin_px) / n_px)) - (ivec2(int(round(quad_art))) - ts) / 2;
 		}
-		// a bike lamp: its box in the lamp's colour, one hot pixel a third of the way down its middle
+		// a bike lamp: front is a neat bar, rear (i == 1) is a crisp round LED disc with a glowing centre
 		vec2 c = vec2(ip) + 0.5;
 		int lamp = -1;
 		for (int i = 0; i < 2; i++) {
 			vec4 r = lamp_rect[i];
 			if (r.z > r.x && c.x > r.x && c.x < r.z && c.y > r.y && c.y < r.w) {
-				lamp = i;
+				if (i == 1) {
+					vec2 ctr = 0.5 * vec2(r.x + r.z, r.y + r.w);
+					vec2 rad = max(0.5 * vec2(r.z - r.x, r.w - r.y), vec2(1.0));
+					vec2 d = (c - ctr) / rad;
+					if (dot(d, d) <= 1.02) {
+						lamp = i;
+					}
+				} else {
+					lamp = i;
+				}
 			}
 		}
 		if (lamp >= 0) {
 			vec4 r = lamp_rect[lamp];
-			vec2 hot = floor(vec2(0.5 * (r.x + r.z), r.y + (r.w - r.y) / 3.0)) + 0.5;
-			bool is_hot = (r.z - r.x) * (r.w - r.y) >= 3.0 && all(lessThan(abs(c - hot), vec2(0.6)));
+			vec2 hot = (lamp == 1)
+				? (floor(0.5 * vec2(r.x + r.z, r.y + r.w)) + 0.5)
+				: (floor(vec2(0.5 * (r.x + r.z), r.y + (r.w - r.y) / 3.0)) + 0.5);
+			bool is_hot = (r.z - r.x) * (r.w - r.y) >= 3.0 && all(lessThan(abs(c - hot), vec2(0.75)));
 			ALBEDO = is_hot ? lamp_col[lamp] * lamp_hot / exposure : show(lamp_col[lamp]);
 		} else {
 			if (any(lessThan(ip, ivec2(0))) || any(greaterThanEqual(ip, ts))) {

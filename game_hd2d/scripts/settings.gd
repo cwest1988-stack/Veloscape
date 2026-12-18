@@ -5,8 +5,9 @@ const PATH := "user://settings.cfg"
 
 var rider_mass := 75.0
 var rider_height := 178.0          # cm: rider proportions and bike fit in the animation
-var jersey_color := "red"          # red / blue / yellow / green / black / white / orange / purple, or "auto" (a model rider's own jersey)
+var jersey_color := "blue"         # red / blue / yellow / green / black / white / orange / purple, or "auto" (a model rider's own jersey)
 var skin_tone := "auto"            # "auto" (a model rider's own; medium on the classic rider) / pale / light / medium / olive / tan / brown / dark
+var hair_color := "brown"          # Garage pixel cyclist hair: brown / black / blonde / auburn / grey / white
 var helmet_color := "auto"         # "auto" (each rider's own) or a jersey colour name
 var shorts_color := "black"        # bib shorts: "black" (the rider's own) or a Rider.KIT_COLOURS name
 var shoe_color := "white"          # shoes: "white" (the rider's own) or a Rider.KIT_COLOURS name
@@ -39,12 +40,12 @@ const BIKE_MODELS := ["supersix_54", "rb_road", "canyon_endurace", "kinesis_aith
 var rider_model := "pixel_m"       # the pixel man (pixel_cyclist_m) or the pixel woman ("pixel_f", pixel_cyclist_f)
 var rider_clive_v1 := false        # saved once the one-time switch back to Clive has been made (load_settings)
 var rider_clive_web_v1 := false    # the same for a browser's saved settings (web build; Clive joined it 4 Dec 2026)
-var bike_model := "supersix_54"    # one of BIKE_MODELS (assets/models/bike/<name>)
+var bike_model := "rb_road"        # one of BIKE_MODELS (starts with Basic Steel Bike)
 var wheel_set := "standard"        # wheels of the two size-54 scene bikes: "standard" (26 mm alloy) or "deep" (50 mm carbon)
 ## Rim depth in mm (Garage > Wheel depth, 3 Dec 2026): the pixel rider's drawn wheels take any of these; the 3D
 ## wheels (road shadow, non-pixel views) only come in two, so wheel_set follows: deep from 45 mm.
 const WHEEL_DEPTHS := ["25", "35", "45", "50", "65", "80"]
-var wheel_depth := "35":
+var wheel_depth := "25":
 	set(v):
 		wheel_depth = str(v)
 		wheel_set = "deep" if float(wheel_depth) >= 45.0 else "standard"
@@ -252,7 +253,7 @@ func _kit_args() -> void:
 		for kv in a.trim_prefix("--kit=").split(","):
 			var p := kv.split(":")
 			if p.size() == 2 and p[0] in ["jersey_color", "jersey_pattern", "jersey_color2", "helmet_color", "shorts_color",
-					"shoe_color", "sock_color", "skin_tone", "glasses", "glasses_frame", "frame_color", "wheel_set", "wheel_depth", "tyre_wall", "rider_model", "bike_model",
+					"shoe_color", "sock_color", "skin_tone", "hair_color", "glasses", "glasses_frame", "frame_color", "wheel_set", "wheel_depth", "tyre_wall", "rider_model", "bike_model",
 					"rider_height"]:
 				if not _kit_saved.has(p[0]):
 					_kit_saved[p[0]] = get(p[0])
@@ -265,7 +266,7 @@ func save_settings() -> void:
 	cf.save(PATH)
 
 func _keys() -> Array:
-	return ["rider_mass", "rider_height", "jersey_color", "skin_tone", "helmet_color", "shorts_color", "shoe_color",
+	return ["rider_mass", "rider_height", "jersey_color", "skin_tone", "hair_color", "helmet_color", "shorts_color", "shoe_color",
 		"sock_color", "glasses", "glasses_frame", "frame_color", "jersey_pattern", "jersey_color2", "rider_model", "bike_model", "bike_mass", "ftp", "max_hr", "trainer_difficulty", "trainer_fill", "cda", "crr", "quality",
 		"time_of_day", "clouds", "python_path", "bridge_port", "game_port", "start_bridge", "show_fps",
 		"texture_resolution", "reveal_side", "reveal_ahead", "reveal_behind", "scanned_walls", "retro_filter", "retro_strength", "upscale", "gi", "season_mode", "weather", "last_world",

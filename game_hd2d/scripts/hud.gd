@@ -660,12 +660,19 @@ func _settings_changed() -> void:
 func restyle_all() -> void:
 	_text_t = 0.0
 	if computer != null and computer.map_view != null:
-		computer.map_view.zoom_m = float(Settings.hud_map_zoom)
+		var is_velo := _world != null and (_world.kind == "velodrome" or str(_world.manifest.get("kind", "")) == "velodrome")
+		var velo_zoom := 235.0 if (_world != null and _world.length > 350.0) else 135.0
+		computer.map_view.zoom_m = velo_zoom if is_velo else float(Settings.hud_map_zoom)
 	_layout()
 	for p in [pause_menu, trainer_pop, settings_box]:
 		(p as HudKit.Box).restyle()
 	if computer != null:
 		computer.queue_redraw()
+
+
+func activate_workout_view() -> void:
+	if computer != null and computer.has_method("activate_workout_screen"):
+		computer.call("activate_workout_screen")
 
 
 # --------------------------------------------------------------------------- minimap zoom

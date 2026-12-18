@@ -2095,6 +2095,11 @@ func _local_light(centre: Vector3) -> void:
 			for l in f.get("_lamps"):
 				if l is Light3D and is_instance_valid(l):
 					_lights.append(l)
+		var vo = p.get("velodrome_outdoor") if p != null else null
+		if vo is Node and vo.get("_lamps") is Array:
+			for l in vo.get("_lamps"):
+				if l is Light3D and is_instance_valid(l):
+					_lights.append(l)
 		var bl = p.get("bike_lamps") if p != null else null
 		if bl is Node:
 			for l in (bl as Node).get_children():
@@ -2157,11 +2162,12 @@ func _hide_lamp_boxes() -> void:
 	if not (bl is Node3D):
 		return
 	for mi in (bl as Node3D).get_children():
-		if mi is MeshInstance3D and (mi as MeshInstance3D).mesh is BoxMesh:
+		if mi is MeshInstance3D and (mi as MeshInstance3D).mesh != null:
 			var m := mi as MeshInstance3D
-			var col := Color(1, 1, 1)
-			if m.material_override is StandardMaterial3D:
-				col = (m.material_override as StandardMaterial3D).albedo_color
+			var mat := m.material_override as StandardMaterial3D
+			if mat == null or not mat.emission_enabled:
+				continue
+			var col := mat.albedo_color
 			m.visible = false
 			# (the front lamp sits ahead of the rider: -Z)
 			_lamp_meshes.append([m, col.srgb_to_linear(), m.position.z < 0.0])
@@ -2183,7 +2189,7 @@ func _lamp_uniforms() -> Dictionary:
 		if (cam.global_position - g.origin).normalized().dot(face) < -0.15:
 			i += 1
 			continue
-		var sz := ((m.mesh as BoxMesh).size) * 0.5
+		var sz := m.mesh.get_aabb().size * 0.5
 		var lo := Vector2(1e9, 1e9)
 		var hi := Vector2(-1e9, -1e9)
 		for cx in [-1.0, 1.0]:

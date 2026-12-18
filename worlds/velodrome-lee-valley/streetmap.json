@@ -1,0 +1,18 @@
+{
+  "attribution": "Lee Valley VeloPark · London 2012",
+  "file": "streetmap.png",
+  "levels": [
+    {
+      "file": "streetmap.png",
+      "mpp": 0.28125,
+      "x0": -72.0,
+      "x1": 72.0,
+      "z0": -72.0,
+      "z1": 72.0
+    }
+  ],
+  "x0": -72.0,
+  "x1": 72.0,
+  "z0": -72.0,
+  "z1": 72.0
+}

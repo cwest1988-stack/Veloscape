@@ -1,12 +1,26 @@
 extends RefCounted
 
 const PERFORMANCE_STATS_ENABLED := false
+const STARTER_OWNED := ["basic", "starter_blue_jersey"]
+const STARTER_SETTINGS := {
+	"bike_model": "rb_road",
+	"frame_color": "auto",
+	"jersey_color": "blue",
+	"jersey_pattern": "plain",
+	"jersey_color2": "auto",
+	"shorts_color": "black",
+	"wheel_depth": "25",
+	"tyre_wall": "black",
+	"helmet_color": "auto",
+	"shoe_color": "white",
+	"glasses": "standard",
+}
 
 static func profile_path() -> String:
 	return "user://progression-test.json" if OS.get_cmdline_user_args().has("--progression-test") else "user://progression.json"
 
 static func load_profile() -> Dictionary:
-	var current := {"version": 1, "balance": 0.0, "owned": ["basic"], "loadout": {"bike": "basic"}, "claims": {}}
+	var current := {"version": 1, "balance": 0.0, "owned": STARTER_OWNED.duplicate(), "loadout": {"bike": "basic", "jersey": "starter_blue_jersey"}, "claims": {}}
 	for suffix in ["", ".backup"]:
 		var path: String = profile_path() + suffix
 		if not FileAccess.file_exists(path):
@@ -14,6 +28,17 @@ static func load_profile() -> Dictionary:
 		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if data is Dictionary and int(data.get("revision", 0)) >= int(current.get("revision", 0)):
 			current = data
+	var owned: Array = current.get("owned", [])
+	for sid in STARTER_OWNED:
+		if sid not in owned:
+			owned.append(sid)
+	current["owned"] = owned
+	var loadout: Dictionary = current.get("loadout", {})
+	if not loadout.has("bike") or str(loadout["bike"]) not in owned:
+		loadout["bike"] = "basic"
+	if not loadout.has("jersey") or str(loadout["jersey"]) not in owned:
+		loadout["jersey"] = "starter_blue_jersey"
+	current["loadout"] = loadout
 	return current
 
 static func save_profile(data: Dictionary) -> bool:
@@ -56,11 +81,61 @@ static func select_item(id: String) -> bool:
 		return true
 	return false
 
+static func unlocked_values(setting_key: String) -> Array:
+	var out: Array = []
+	if STARTER_SETTINGS.has(setting_key):
+		out.append(str(STARTER_SETTINGS[setting_key]))
+	var profile := load_profile()
+	var owned: Array = profile.get("owned", [])
+	for item in catalog():
+		if str(item.get("id", "")) not in owned:
+			continue
+		if str(item.get("setting", "")) == setting_key:
+			var av := str(item.get("appearance_id", ""))
+			if av != "" and av not in out:
+				out.append(av)
+		var extras = item.get("extra_settings", null)
+		if extras is Dictionary and extras.has(setting_key):
+			var ev := str(extras[setting_key])
+			if ev != "" and ev not in out:
+				out.append(ev)
+	return out
+
+static func enforce_owned_settings() -> void:
+	var changed := false
+	for k in STARTER_SETTINGS.keys():
+		var allowed := unlocked_values(str(k))
+		var cur := str(Settings.get(str(k)))
+		if cur not in allowed:
+			Settings.set(str(k), str(STARTER_SETTINGS[k]))
+			changed = true
+	if changed:
+		Settings.save_settings()
+
 static func apply_loadout() -> void:
 	var profile := load_profile()
-	for item in catalog():
-		if profile.loadout.get(item.slot) == item.id:
-			Settings.set(item.setting, item.appearance_id)
+	var owned: Array = profile.get("owned", [])
+	var loadout: Dictionary = profile.get("loadout", {})
+	var items := catalog()
+	# Reset every shop-gated setting to starter defaults first (Basic Steel Bike + Plain Blue Jersey).
+	for k in STARTER_SETTINGS.keys():
+		Settings.set(str(k), str(STARTER_SETTINGS[k]))
+	# Apply bikes first so any equipped custom frame_paint slot overrides the bike's default paint cleanly.
+	for pass_i in 2:
+		for item in items:
+			var iid := str(item.get("id", ""))
+			if iid not in owned:
+				continue
+			var slot := str(item.get("slot", ""))
+			if (pass_i == 0 and slot == "frame_paint") or (pass_i == 1 and slot != "frame_paint"):
+				continue
+			if loadout.get(slot) == iid:
+				Settings.set(str(item.setting), item.appearance_id)
+				var extras = item.get("extra_settings", null)
+				if extras is Dictionary:
+					for k in extras.keys():
+						Settings.set(str(k), extras[k])
+	Settings.save_settings()
 
 static func get_loadout_modifiers() -> Dictionary:
 	return {"mass_delta_kg": 0.0, "aero_factor": 1.0, "handling_factor": 1.0}

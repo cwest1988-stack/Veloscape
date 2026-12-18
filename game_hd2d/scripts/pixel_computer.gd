@@ -446,6 +446,9 @@ func set_world_data(w: WorldData) -> void:
 	world = w
 	if map_view != null:
 		map_view.set_world(w)
+		var is_velo := w != null and (w.kind == "velodrome" or str(w.manifest.get("kind", "")) == "velodrome")
+		var velo_zoom := 235.0 if (w != null and w.length > 350.0) else 135.0
+		map_view.zoom_m = velo_zoom if is_velo else (float(Settings.hud_map_zoom) if float(Settings.hud_map_zoom) > 0.0 else 1000.0)
 		map_view.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sync_map_rect()
 	queue_redraw()
@@ -487,10 +490,25 @@ func _screen_rect() -> Rect2:
 		roundf(float(SCR_Y1 - SCR_Y0) * _sy()))
 
 
+func activate_workout_screen() -> void:
+	var scs := screens()
+	for i in scs.size():
+		if str((scs[i] as Dictionary).get("layout", "")) == "graph_4":
+			set_screen_index(i)
+			return
+
+
+func _has_active_workout() -> bool:
+	return state != null and state.workout is Dictionary and (state.workout as Dictionary).get("session") != null
+
+
 func _content_rect() -> Rect2:
 	var sr := _screen_rect()
 	var top_bar := roundf(6.0 * _sy())
-	return Rect2(sr.position.x, sr.position.y + top_bar, sr.size.x, sr.size.y - top_bar)
+	var wk_ribbon := 0.0
+	if _has_active_workout() and str(current_screen().get("layout", "")) != "graph_4":
+		wk_ribbon = roundf(6.5 * _sy())
+	return Rect2(sr.position.x, sr.position.y + top_bar + wk_ribbon, sr.size.x, sr.size.y - top_bar - wk_ribbon)
 
 
 func _is_climber_drawer_active() -> bool:
@@ -633,7 +651,12 @@ func _draw() -> void:
 	draw_rect(sr, Color("eef4f8") if day else Color("101720"))
 
 	# 3. Top slate-blue Karoo status bar with pixel icons & pixel clock
-	_draw_status_bar(Rect2(sr.position.x, sr.position.y, sr.size.x, cr.position.y - sr.position.y))
+	var top_bar_h := roundf(6.0 * sy)
+	_draw_status_bar(Rect2(sr.position.x, sr.position.y, sr.size.x, top_bar_h))
+
+	# 3b. Persistent compact ERG Workout Ribbon when a workout is active on any non-workout screen
+	if _has_active_workout() and str(current_screen().get("layout", "")) != "graph_4":
+		_draw_workout_ribbon(Rect2(sr.position.x, sr.position.y + top_bar_h, sr.size.x, cr.position.y - (sr.position.y + top_bar_h)))
 
 	# 4. Active Screen Layout
 	var sc := current_screen()
@@ -1323,36 +1346,103 @@ func _draw_power_graph_panel(r: Rect2, inline := false) -> void:
 		dx += 10.0
 
 
+func _draw_workout_ribbon(r: Rect2) -> void:
+	if not _has_active_workout():
+		return
+	var wk: Dictionary = state.workout
+	var cur_d: Dictionary = wk.get("current", {}) if wk.get("current") is Dictionary else {}
+	var tgt := float(wk.get("target", -1.0))
+	var rem_s := maxf(0.0, float(cur_d.get("remaining", 0.0)))
+	var step_lbl := str(cur_d.get("label", "WORKOUT")).to_upper()
+	var erg_txt := ("ERG %dW" % int(round(tgt))) if tgt >= 0.0 else "FREE"
+	draw_rect(r, Color("182636"))
+	draw_rect(Rect2(r.position.x, r.end.y - 2.0, r.size.x, 2.0), ACCENT)
+	var px := maxf(1.0, floorf(_sx() * 0.35))
+	var ty := r.position.y + roundf((r.size.y - 7.0 * px) * 0.5)
+	PixelFont.draw(self, Vector2(r.position.x + 5.0, ty), erg_txt, px, Color("ffd66b"))
+	var time_txt := HudKit.time_text(rem_s)
+	PixelFont.draw(self, Vector2(r.position.x, ty), time_txt, px, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 5.0)
+	var mid_x := r.position.x + PixelFont.measure(erg_txt, px) + 12.0
+	var mid_w := r.size.x - (mid_x - r.position.x) - PixelFont.measure(time_txt, px) - 10.0
+	if mid_w > 24.0:
+		PixelFont.draw(self, Vector2(mid_x, ty), PixelFont.fit(step_lbl, px, mid_w), px, Color("9bd2ff"), HORIZONTAL_ALIGNMENT_CENTER, mid_w)
+
+
 func _draw_workout_panel(r: Rect2, wk: Dictionary) -> void:
 	var day := is_day_theme()
 	_px_rect(r, Color("eef4f8") if day else Color("141d28"), ACCENT, 2.0)
 	var sess = wk.get("session")
-	var tgt := float(wk.get("target", 0.0))
-	var cur := float(wk.get("current", 0.0))
-	PixelFont.draw(self, Vector2(r.position.x + 6, r.position.y + 5), "WORKOUT", 1.0, Color("b86b00") if day else ACCENT)
-	PixelFont.draw(self, Vector2(r.position.x + 6, r.position.y + 16), "%d/%dW" % [int(round(cur)), int(round(tgt))],
-		2.0, Color("0c1218") if day else Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, -1.0, true)
+	var cur_d: Dictionary = wk.get("current", {}) if wk.get("current") is Dictionary else {}
+	var tgt := float(wk.get("target", -1.0))
+	var live_p := state.power if state != null else 0.0
+	var step_lbl := str(cur_d.get("label", "WORKOUT")).to_upper()
+	var wk_title := str(sess.def.get("name", "WORKOUT")).to_upper() if sess != null else "WORKOUT"
+	var rem_s := maxf(0.0, float(cur_d.get("remaining", 0.0)))
+	var started := state != null and state.started
+
+	# Top workout header strip: workout name + ERG AUTO badge
+	var hdr := Rect2(r.position.x + 2, r.position.y + 2, r.size.x - 4, 20)
+	draw_rect(hdr, Color("1d2d40"))
+	var badge_txt := "ERG AUTO" if tgt >= 0.0 else "SIM FREE"
+	var badge_col := GOOD if (tgt >= 0.0 and Devices.trainer_controllable()) else ACCENT
+	var bw := PixelFont.measure(badge_txt, 1.0) + 10.0
+	var br := Rect2(hdr.end.x - bw - 3.0, hdr.position.y + 3.0, bw, hdr.size.y - 6.0)
+	draw_rect(br, badge_col)
+	PixelFont.draw(self, Vector2(br.position.x, br.position.y + 3.0), badge_txt, 1.0, Color("0d131a"), HORIZONTAL_ALIGNMENT_CENTER, br.size.x)
+	var title_w := br.position.x - hdr.position.x - 8.0
+	PixelFont.draw(self, Vector2(hdr.position.x + 5.0, hdr.position.y + 6.0),
+		PixelFont.fit(wk_title, 1.0, title_w), 1.0, Color("ffd66b"))
+
+	# Step name + countdown timer + Live / Target Watts
+	var y1 := hdr.end.y + 4.0
+	var fg := Color("0c1218") if day else Color.WHITE
+	var sub_fg := Color("3b4d60") if day else Color("9db2c8")
+	PixelFont.draw(self, Vector2(r.position.x + 6, y1), PixelFont.fit(step_lbl, 1.0, r.size.x * 0.56), 1.0, sub_fg)
+	var status_txt := HudKit.time_text(rem_s) if started else "PEDAL TO GO"
+	PixelFont.draw(self, Vector2(r.position.x + 6, y1), status_txt, 1.0,
+		Color("b86b00") if day else ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12)
+
+	var y2 := y1 + 11.0
+	var tgt_txt := ("%d/%dW" % [int(round(live_p)), int(round(tgt))]) if tgt >= 0.0 else ("%dW FREE" % int(round(live_p)))
+	var on_tgt := tgt >= 0.0 and absf(live_p - tgt) <= maxf(12.0, tgt * 0.08)
+	var p_col := Color("127a3d") if (day and on_tgt) else (GOOD if on_tgt else fg)
+	PixelFont.draw(self, Vector2(r.position.x + 6, y2), tgt_txt, 2.0, p_col, HORIZONTAL_ALIGNMENT_LEFT, -1.0, true)
+
+	# Next interval preview right-aligned
+	var nxt = cur_d.get("next")
+	if nxt is Array and (nxt as Array).size() >= 4:
+		var nf := float((nxt as Array)[1])
+		var nxt_txt := ("NXT %dW" % int(round(nf * float(Settings.ftp) * float(sess.intensity)))) if (nf >= 0.0 and sess != null) else "NXT FREE"
+		PixelFont.draw(self, Vector2(r.position.x + 6, y2 + 5.0), nxt_txt, 1.0, sub_fg, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12)
+
+	# Workout color-coded interval block chart
 	if sess != null:
-		var rem_s := maxf(0.0, float(sess.step_remaining()))
-		PixelFont.draw(self, Vector2(r.position.x + 6, r.position.y + 16), HudKit.time_text(rem_s),
-			2.0, Color("b86b00") if day else ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - 12)
-		var plot := Rect2(r.position.x + 6, r.position.y + 38, r.size.x - 12, maxf(24.0, r.size.y - 44))
+		var plot := Rect2(r.position.x + 6, y2 + 20.0, r.size.x - 12, maxf(24.0, r.end.y - (y2 + 25.0)))
 		draw_rect(plot, Color("dbe5ef") if day else Color("0c131c"))
 		var total := maxf(float(sess.total), 1.0)
 		var maxf_ := 1.35
 		for st in sess.steps:
 			maxf_ = maxf(maxf_, maxf(float(st[1]), float(st[2])) + 0.1)
 		var t := 0.0
-		for st in sess.steps:
+		var cur_idx := int(cur_d.get("index", -1))
+		for i in sess.steps.size():
+			var st: Array = sess.steps[i]
 			var x0 := roundf(plot.position.x + t / total * plot.size.x)
 			var x1 := roundf(plot.position.x + (t + float(st[0])) / total * plot.size.x)
-			var f0 := maxf(0.45, float(st[1]))
-			var f1 := maxf(0.45, float(st[2]))
+			var f0 := maxf(0.40, float(st[1]))
+			var f1 := maxf(0.40, float(st[2]))
 			var y0 := roundf(plot.end.y - f0 / maxf_ * plot.size.y)
-			var y1 := roundf(plot.end.y - f1 / maxf_ * plot.size.y)
+			var y1p := roundf(plot.end.y - f1 / maxf_ * plot.size.y)
 			var col: Color = UIWidgets.POWER_ZONE_COLORS[UIWidgets.power_zone((f0 + f1) * 50.0, 100.0) - 1]
-			col.a = 0.94 if t + float(st[0]) <= float(sess.elapsed) else 0.60
-			draw_colored_polygon(PackedVector2Array([Vector2(x0, plot.end.y), Vector2(x0, y0), Vector2(x1, y1), Vector2(x1, plot.end.y)]), col)
+			col.a = 1.0 if i == cur_idx else (0.90 if t + float(st[0]) <= float(sess.elapsed) else 0.50)
+			draw_colored_polygon(PackedVector2Array([Vector2(x0, plot.end.y), Vector2(x0, y0), Vector2(x1, y1p), Vector2(x1, plot.end.y)]), col)
 			t += float(st[0])
+		# FTP dashed reference line
+		var y_ftp := roundf(plot.end.y - (1.0 / maxf_) * plot.size.y)
+		var dx := plot.position.x
+		while dx < plot.end.x:
+			draw_rect(Rect2(dx, y_ftp, minf(4.0, plot.end.x - dx), 1.0), Color(0, 0, 0, 0.45) if day else Color(1, 1, 1, 0.45))
+			dx += 8.0
+		# Live playhead line
 		var xp := roundf(plot.position.x + clampf(float(sess.elapsed) / total, 0.0, 1.0) * plot.size.x)
 		draw_rect(Rect2(xp - 1, plot.position.y, 2, plot.size.y), Color("10161e") if day else Color.WHITE)

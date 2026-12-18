@@ -7,10 +7,10 @@ func _ready() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var city: Control = menu._pages["city"].get_child(0)
-	# 5 floating map badges + 5 bottom dock cards: GARAGE, GO RIDE, GO CLIMB, VELODROME, COFFEE SHOP
+	# 6 floating map badges + 6 bottom dock cards: GARAGE, GO RIDE, JOURNEYS, GO CLIMB, VELODROME, COFFEE SHOP
 	var expected := [
-		"garage", "routes", "top_climbs", "velodrome", "coffee",
-		"garage", "routes", "top_climbs", "velodrome", "coffee",
+		"garage", "routes", "journeys", "top_climbs", "velodrome", "coffee",
+		"garage", "routes", "journeys", "top_climbs", "velodrome", "coffee",
 	]
 	var buttons: Array = city.get_children().filter(func(child): return child is Button)
 	buttons.append_array(city.quick_bar.get_children())

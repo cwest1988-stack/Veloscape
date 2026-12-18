@@ -22,8 +22,15 @@ const DESTINATIONS := [
 		"id": "ride",
 		"label": "GO RIDE",
 		"desc": "CHOOSE A ROUTE, IMPORT A GPX FILE, AND HIT THE ROAD",
-		"map_pos": Vector2(0.34, 0.305),
+		"map_pos": Vector2(0.355, 0.305),
 		"card_art": "card_go_ride.jpg",
+	},
+	{
+		"id": "journeys",
+		"label": "JOURNEYS",
+		"desc": "EPIC CONTINUOUS JOURNEYS LIKE COAST TO COAST — STOP AND RESUME ANYWHERE",
+		"map_pos": Vector2(0.185, 0.245),
+		"card_art": "go_ride_bg.jpg",
 	},
 	{
 		"id": "top_climbs",
@@ -132,10 +139,10 @@ func _ready() -> void:
 		add_child(btn)
 		_map_buttons.append(btn)
 
-	# 4. Bottom 5-card destination dock
+	# 4. Bottom 6-card destination dock
 	quick_bar = HBoxContainer.new()
 	quick_bar.alignment = BoxContainer.ALIGNMENT_CENTER
-	quick_bar.add_theme_constant_override("separation", 18)
+	quick_bar.add_theme_constant_override("separation", 14)
 	quick_bar.anchor_left = 0.0
 	quick_bar.anchor_right = 1.0
 	quick_bar.anchor_top = 1.0
@@ -176,8 +183,8 @@ func _ready() -> void:
 
 func _make_dock_card(idx: int, d: Dictionary) -> Button:
 	var card := Button.new()
-	card.custom_minimum_size = Vector2(226, 168)
-	card.pivot_offset = Vector2(113, 84)
+	card.custom_minimum_size = Vector2(216, 166)
+	card.pivot_offset = Vector2(108, 83)
 	card.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	card.clip_contents = false
 	card.text = ""

@@ -3997,6 +3997,18 @@ func _toward_angle(cur: float, target: float, rate: float) -> float:
 	var d := wrapf(target - cur, -PI, PI)
 	return fposmod(cur + d * minf(1.0, rate), TAU)
 
+## World transform of the rocking/leaning bike frame (used by main.gd bike lamps so front/rear lights rock with the frame).
+func frame_world_transform() -> Transform3D:
+	if garage_pair != null:
+		return garage_pair.frame_world_transform(bike)
+	var lean_node = _sb.get("lean")
+	if lean_node is Node3D and is_instance_valid(lean_node):
+		return (lean_node as Node3D).global_transform
+	if bike != null and is_instance_valid(bike):
+		return bike.global_transform
+	return global_transform
+
+
 # --------------------------------------------------------------------------- animation
 ## st: cadence (rpm), coasting (bool), speed (m/s), curvature (1/m, + right), effort (power/FTP),
 ## stand/tuck/drops/climb (0..1 targets from the ride model).

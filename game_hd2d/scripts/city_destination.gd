@@ -9,6 +9,12 @@ signal climb_requested(path: String, start_m: float, end_m: float)
 signal built_in_requested
 signal workouts_requested
 signal challenges_requested
+signal velodrome_free_ride_requested(slug: String)
+signal velodrome_workout_requested(workout_index: int, slug: String)
+signal velodrome_venue_changed(slug: String)
+
+var selected_velodrome := "velodrome-lee-valley"
+var _last_workouts: Array = []
 
 
 func _ready() -> void:
@@ -76,44 +82,120 @@ func _section_panel(title: String) -> VBoxContainer:
 
 
 func _velodrome(workouts_list: Array) -> void:
-	# Hero banner
-	var hero := PanelContainer.new()
-	hero.add_theme_stylebox_override("panel", GtUI.panel_style(Color(0.08, 0.13, 0.20, 0.92), 10, GtUI.GOLD))
-	add_child(hero)
+	_last_workouts = workouts_list
+	var is_outdoor := selected_velodrome == "velodrome-outdoor-500m"
+	var venue_tag := "500M OUTDOOR TRACK" if is_outdoor else "LEE VALLEY 250M"
+
+	# Top Velodrome header strip
+	var hdr := PanelContainer.new()
+	hdr.add_theme_stylebox_override("panel", GtUI.panel_style(Color(0.08, 0.13, 0.20, 0.92), 10, GtUI.GOLD))
+	add_child(hdr)
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 20)
-	hero.add_child(hb)
+	hb.add_theme_constant_override("separation", 18)
+	hdr.add_child(hb)
 
 	var txt := VBoxContainer.new()
 	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	txt.add_theme_constant_override("separation", 6)
+	txt.add_theme_constant_override("separation", 4)
 	hb.add_child(txt)
 	var tag := Label.new()
-	tag.text = "TRACK TRAINING & STRUCTURED WORKOUTS"
+	tag.text = "TRACK TRAINING & STRUCTURED WORKOUTS  ·  2 VELODROME VENUES"
 	tag.add_theme_font_override("font", HudKit.lbl())
 	tag.add_theme_font_size_override("font_size", 13)
 	tag.add_theme_color_override("font_color", GtUI.GOLD_BRIGHT)
 	txt.add_child(tag)
 	var ttl := Label.new()
-	ttl.text = "VELODROME TRAINING CENTRE"
+	ttl.text = "VELODROME ARENAS"
 	ttl.add_theme_font_override("font", HudKit.num())
-	ttl.add_theme_font_size_override("font_size", 36)
+	ttl.add_theme_font_size_override("font_size", 32)
 	ttl.add_theme_color_override("font_color", Color.WHITE)
 	txt.add_child(ttl)
 	var desc := Label.new()
-	desc.text = "Dedicated banked-track events and pursuit races are coming soon. In the meantime, launch any structured ERG interval workout or Zwift .zwo session directly from here."
+	desc.text = "Choose between London's 250 m indoor Lee Valley VeloPark or the open-air 500 m concrete park track. All ERG workouts and Zwift .zwo sessions launch straight onto your chosen velodrome."
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 16)
+	desc.add_theme_font_size_override("font_size", 15)
 	desc.add_theme_color_override("font_color", GtUI.MUTED)
 	txt.add_child(desc)
 
 	var cta := Button.new()
-	cta.text = "OPEN WORKOUTS"
-	cta.custom_minimum_size = Vector2(220, 56)
+	cta.text = "ALL WORKOUTS & .ZWO"
+	cta.custom_minimum_size = Vector2(236, 48)
 	cta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	GtUI.style_pill_button(cta, true, 22)
+	GtUI.style_pill_button(cta, false, 16)
 	cta.pressed.connect(func(): workouts_requested.emit())
 	hb.add_child(cta)
+
+	# Dual Venue Cards: 250m Indoor Lee Valley VeloPark + 500m Outdoor Concrete Track
+	var venue_row := HBoxContainer.new()
+	venue_row.add_theme_constant_override("separation", 16)
+	add_child(venue_row)
+
+	var venues := [
+		{
+			"slug": "velodrome-lee-valley",
+			"badge": "INDOOR OLYMPIC ARENA  ·  250M  ·  42° BANKING",
+			"title": "LEE VALLEY VELOPARK, LONDON",
+			"desc": "Siberian pine timber boards, London 2012 'Pringle' roof, packed stands & live overhead jumbotron. 4 laps = 1 km.",
+			"free_lbl": "FREE RIDE 250M INDOOR",
+		},
+		{
+			"slug": "velodrome-outdoor-500m",
+			"badge": "OPEN-AIR PARK TRACK  ·  500M  ·  30° BANKING",
+			"title": "500M OUTDOOR VELODROME",
+			"desc": "Wide weathered concrete surface, mowed grass infield, heritage pavilion grandstand, floodlight towers & open sky. 2 laps = 1 km.",
+			"free_lbl": "FREE RIDE 500M OUTDOOR",
+		},
+	]
+	for v in venues:
+		var slug: String = str(v["slug"])
+		var active := slug == selected_velodrome
+		var vc := PanelContainer.new()
+		vc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		vc.add_theme_stylebox_override("panel", GtUI.panel_style(
+			Color(0.11, 0.18, 0.27, 0.96) if active else Color(0.08, 0.13, 0.20, 0.88),
+			10, GtUI.GOLD if active else GtUI.STEEL_BORDER))
+		venue_row.add_child(vc)
+		var vv := VBoxContainer.new()
+		vv.add_theme_constant_override("separation", 6)
+		vc.add_child(vv)
+		var vb := Label.new()
+		vb.text = str(v["badge"])
+		vb.add_theme_font_override("font", HudKit.lbl())
+		vb.add_theme_font_size_override("font_size", 12)
+		vb.add_theme_color_override("font_color", GtUI.GOLD_BRIGHT if active else Color("8ab4d8"))
+		vv.add_child(vb)
+		var vt := Label.new()
+		vt.text = str(v["title"])
+		vt.add_theme_font_override("font", HudKit.num())
+		vt.add_theme_font_size_override("font_size", 26)
+		vt.add_theme_color_override("font_color", Color.WHITE)
+		vv.add_child(vt)
+		var vd := Label.new()
+		vd.text = str(v["desc"])
+		vd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		vd.add_theme_font_size_override("font_size", 14)
+		vd.add_theme_color_override("font_color", GtUI.MUTED)
+		vv.add_child(vd)
+		var vbtns := HBoxContainer.new()
+		vbtns.add_theme_constant_override("separation", 10)
+		vv.add_child(vbtns)
+		var sel_b := Button.new()
+		sel_b.text = "ACTIVE FOR WORKOUTS" if active else "USE FOR WORKOUTS"
+		sel_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sel_b.custom_minimum_size = Vector2(0, 38)
+		GtUI.style_pill_button(sel_b, active, 14)
+		sel_b.pressed.connect(func():
+			selected_velodrome = slug
+			velodrome_venue_changed.emit(slug)
+			refresh("velodrome", [], _last_workouts))
+		vbtns.add_child(sel_b)
+		var fr_b := Button.new()
+		fr_b.text = str(v["free_lbl"])
+		fr_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fr_b.custom_minimum_size = Vector2(0, 38)
+		GtUI.style_pill_button(fr_b, false, 14)
+		fr_b.pressed.connect(func(): velodrome_free_ride_requested.emit(slug))
+		vbtns.add_child(fr_b)
 
 	# Workout preview cards grid
 	var grid := GridContainer.new()
@@ -142,7 +224,7 @@ func _velodrome(workouts_list: Array) -> void:
 		wn.add_theme_color_override("font_color", Color.WHITE)
 		cv.add_child(wn)
 		var wm := Label.new()
-		wm.text = "%d MIN  ·  ERG STRUCTURED SESSION" % int(round(total / 60.0))
+		wm.text = "%d MIN  ·  ERG  ·  %s" % [int(round(total / 60.0)), venue_tag]
 		wm.add_theme_font_override("font", HudKit.lbl())
 		wm.add_theme_font_size_override("font_size", 12)
 		wm.add_theme_color_override("font_color", GtUI.GOLD_BRIGHT)
@@ -154,10 +236,12 @@ func _velodrome(workouts_list: Array) -> void:
 		wd.add_theme_color_override("font_color", GtUI.MUTED)
 		cv.add_child(wd)
 		var go := Button.new()
-		go.text = "SELECT WORKOUT"
-		go.custom_minimum_size = Vector2(0, 36)
-		GtUI.style_pill_button(go, false, 15)
-		go.pressed.connect(func(): workouts_requested.emit())
+		go.text = "START ON %s" % venue_tag
+		go.custom_minimum_size = Vector2(0, 38)
+		GtUI.style_pill_button(go, true, 15)
+		var w_idx: int = i
+		var tgt_slug: String = selected_velodrome
+		go.pressed.connect(func(): velodrome_workout_requested.emit(w_idx, tgt_slug))
 		cv.add_child(go)
 
 

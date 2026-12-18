@@ -54,6 +54,8 @@ var distance := 0.0
 var recorder := Recorder.new()
 var workout = null
 var workout_def := {}
+var _wk_step_idx := -1
+var _wk_done_notified := false
 var keep_left := false
 const LiveSheep := preload("res://scripts/live_sheep.gd")
 ## Pigeons on the road ahead that take off as the rider comes (pigeons.gd); --no-pigeons turns them off.
@@ -67,6 +69,13 @@ var crash_barriers: Node3D = null   # scripts/crash_barriers.gd
 var rail_br: Node3D = null
 ## Roadworks sites on closed loops (roadworks.gd), built with the world.
 var roadworks: Node3D = null
+const VelodromeArena := preload("res://scripts/velodrome_arena.gd")
+const OutdoorVelodromeArena := preload("res://scripts/outdoor_velodrome_arena.gd")
+var velodrome: Node3D = null
+var velodrome_indoor: Node3D = null
+var velodrome_outdoor: Node3D = null
+var is_velodrome := false
+var is_velodrome_indoor := false
 ## Resistance trim in SIM / FREE mode with a real trainer: Up / Down (or a controller's + / -) add or
 ## take off half a per cent of gradient at a time, like a gear. Back to 0 at every ride start.
 var gear_trim := 0.0
@@ -370,8 +379,11 @@ func _ready() -> void:
 	_set_menu_view(true)
 	loader.finish()
 	_offer_recovery()
-	if args.has("menu-page"):   # testing: open a menu page directly (ride/routes/workouts/devices/settings)
-		menu.call_deferred("_show_page", str(args["menu-page"]))
+	if args.has("menu-page"):   # testing: open a menu page directly (ride/routes/workouts/devices/settings/progression_store)
+		if str(args["menu-page"]) == "progression_store" and (args.has("shop-dept") or args.has("shop-brand")):
+			menu.call_deferred("_open_progression_store", str(args.get("shop-dept", "bikes")), str(args.get("shop-brand", "")))
+		else:
+			menu.call_deferred("_show_page", str(args["menu-page"]))
 	if args.has("import-gpx"):  # testing: run the GPX import as the Routes page's button would (no file dialog)
 		menu.call_deferred("_run_builder", str(args["import-gpx"]), false)
 	# Testing: a ride started from the command line rides by itself (--power=N, else 160 W) so
@@ -384,14 +396,16 @@ func _ready() -> void:
 	elif args.has("autostart"):
 		Devices.virtual_power = 160.0
 		Devices.auto_ride = true
-	if args.has("world"):
-		var dir := Settings.worlds_dir().path_join(args["world"])
+	if args.has("world") or (args.has("workout") and args.has("autostart")):
+		var dir := Settings.worlds_dir().path_join(str(args.get("world", "velodrome-lee-valley")))
 		if args.has("autostart"):
 			var wk := {}
 			if args.has("workout"):
+				var want := str(args["workout"]).to_lower()
 				for w in menu.workouts:
-					if w["name"] == args["workout"]:
+					if str(w["name"]).to_lower() == want or str(w["name"]).to_lower().contains(want):
 						wk = w
+						break
 			_start_ride(dir, wk, float(args.get("start-km", "0")))
 		elif args.has("pave-check"):
 			await _load_world(dir)
@@ -728,6 +742,14 @@ func _settle(limit: float) -> float:
 		last = now
 	return (Time.get_ticks_msec() - t0) / 1000.0
 
+func _velodrome_world_dir() -> String:
+	return Settings.worlds_dir().path_join("velodrome-lee-valley")
+
+func _set_outdoor_visible(on: bool) -> void:
+	for n in [terrain, road, water, furniture, road_props, hd_cars, hd_forestry, hd_industry, cover, scatter, rail_br, crash_barriers, xings, roadworks]:
+		if n != null:
+			n.visible = on
+
 func _load_world(dir: String) -> bool:
 	if dir == current_dir and world != null:
 		return true
@@ -737,6 +759,51 @@ func _load_world(dir: String) -> bool:
 		return false
 	world = w
 	current_dir = dir
+	is_velodrome = str(world.manifest.get("kind", "")) == "velodrome" or world.kind == "velodrome"
+	if is_velodrome:
+		terrain.clear()
+		scatter.clear()
+		_set_outdoor_visible(false)
+		var vstyle := str(world.manifest.get("venue_style", "indoor_250"))
+		is_velodrome_indoor = vstyle != "outdoor_500"
+		if is_velodrome_indoor:
+			if velodrome_indoor == null:
+				velodrome_indoor = VelodromeArena.new()
+				add_child(velodrome_indoor)
+				velodrome_indoor.build()
+			velodrome_indoor.visible = true
+			if velodrome_outdoor != null:
+				velodrome_outdoor.visible = false
+			velodrome = velodrome_indoor
+			if sprite != null:
+				sprite.set("_sun_force", 1.0)
+		else:
+			if velodrome_outdoor == null:
+				velodrome_outdoor = OutdoorVelodromeArena.new()
+				add_child(velodrome_outdoor)
+				velodrome_outdoor.build()
+			velodrome_outdoor.visible = true
+			if velodrome_indoor != null:
+				velodrome_indoor.visible = false
+			velodrome = velodrome_outdoor
+			if sprite != null:
+				sprite.set("_sun_force", -1.0)
+		keep_left = false
+		world.lane_side = 0.0
+		hud.set_world(world)
+		_sky_time()
+		print("Load world: %s velodrome ready (%s)" % [world.name, vstyle])
+		return true
+	is_velodrome_indoor = false
+	if velodrome_indoor != null:
+		velodrome_indoor.visible = false
+	if velodrome_outdoor != null:
+		velodrome_outdoor.visible = false
+	velodrome = null
+	_set_outdoor_visible(true)
+	if sprite != null:
+		sprite.set("_sun_force", -1.0)
+	_sky_time()
 	# Christmas tree farms: per route (a journey: per journey, so its sections agree where they overlap)
 	preload("res://scripts/hd_grass.gd").set_world_seed(str(world.journey.get("id", dir.get_file())) if not world.journey.is_empty() else dir.get_file())
 	# ... and no farm fields where the map has water, parks / gardens or built-up land beside the road (9 Dec 2026)
@@ -832,6 +899,13 @@ func _preview(dir: String) -> void:
 func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	if state != State.MENU:
 		return
+	# All structured workouts automatically take place inside a Velodrome (keeps chosen indoor 250m or outdoor 500m track).
+	if not wk.is_empty() and wk.has("steps"):
+		if not dir.get_file().begins_with("velodrome-"):
+			var vdir := _velodrome_world_dir()
+			if FileAccess.file_exists(vdir.path_join("world.json")):
+				dir = vdir
+		start_km = 0.0
 	state = State.BOOT
 	menu.visible = false
 	_show_loader()
@@ -923,7 +997,9 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	_update_coin_hud()
 	isolated_climb_end = float(wk.get("isolated_climb_end", -1.0))
 	workout_def = wk
-	workout = Workouts.Session.new(wk) if not wk.is_empty() else null
+	workout = Workouts.Session.new(wk) if not wk.is_empty() and wk.has("steps") else null
+	_wk_step_idx = -1
+	_wk_done_notified = false
 	_in_climb = null
 	cam.mode = CameraRig.Mode.CHASE
 	match args.get("camera", ""):
@@ -1013,7 +1089,15 @@ func _begin_riding() -> void:
 	_ride_t = 0.0
 	_pause_t = 0.0
 	state = State.RIDE
-	if jr != null:      # a journey: its name and how far along it this ride starts (no section names: one road)
+	if workout != null:
+		hud.activate_workout_view()
+		var tw: float = float(workout.target_watts(Settings.ftp))
+		var wname := str(workout_def.get("name", "Workout"))
+		if tw >= 0.0:
+			hud.toast("%s  ·  ERG %dW" % [wname, int(round(tw))], 5.0)
+		else:
+			hud.toast("%s  ·  FREE RIDE" % wname, 5.0)
+	elif jr != null:      # a journey: its name and how far along it this ride starts (no section names: one road)
 		hud.toast("%s  ·  %.1f of %.0f %s" % [str(jr.info.get("name", world.name)), HudKit.dist(jr.journey_d()),
 			HudKit.dist(jr.total()), HudKit.dist_unit()], 5.0)
 	else:
@@ -1153,6 +1237,8 @@ func _update_reveal() -> void:
 
 ## Terrain chunks and scatter tiles (and their hedge jobs) still to come within INTRO_NEAR of the camera.
 func _near_pending() -> int:
+	if is_velodrome:
+		return 0
 	var cp := cam.global_position
 	var ts := world.tile_size
 	var n := terrain.pending_near
@@ -1171,6 +1257,8 @@ func _near_pending() -> int:
 	return n
 
 func _stream(budget: float, riding := false) -> int:
+	if is_velodrome:
+		return 0
 	var cp := cam.global_position
 	var t0 := Time.get_ticks_usec()
 	cover.update(s)
@@ -1209,7 +1297,25 @@ func _ride(dt: float) -> void:
 		if _started:
 			workout.elapsed += dt
 		target = workout.target_watts(Settings.ftp)
-		wk_info = {"session": workout, "current": workout.current(), "target": target}
+		var cur_step: Dictionary = workout.current()
+		wk_info = {"session": workout, "current": cur_step, "target": target}
+		var step_i := int(cur_step.get("index", 0))
+		if _wk_step_idx >= 0 and step_i != _wk_step_idx:
+			var slbl := str(cur_step.get("label", "Interval"))
+			var srem := float(cur_step.get("remaining", 0.0))
+			if target >= 0.0:
+				hud.toast("%s  ·  ERG %dW  ·  %s" % [slbl, int(round(target)), HudKit.time_text(srem)], 4.5)
+			else:
+				hud.toast("%s  ·  FREE  ·  %s" % [slbl, HudKit.time_text(srem)], 4.5)
+		_wk_step_idx = step_i
+		if is_velodrome and velodrome != null and velodrome.has_method("set_workout_display"):
+			velodrome.call("set_workout_display", str(workout_def.get("name", "WORKOUT")),
+				str(cur_step.get("label", "")), target, float(cur_step.get("remaining", 0.0)), power, true)
+	elif workout != null and workout.finished() and not _wk_done_notified:
+		_wk_done_notified = true
+		hud.toast("Workout complete! Great effort.", 5.0)
+		if is_velodrome and velodrome != null and velodrome.has_method("set_workout_display"):
+			velodrome.call("set_workout_display", "", "", -1.0, 0.0, power, false)
 	elif trainer_mode == "ERG":
 		target = erg_watts
 	if target >= 0.0:
@@ -1240,7 +1346,7 @@ func _ride(dt: float) -> void:
 			_hint_t = 8.0
 			hud.toast("Start pedalling to set off" if Devices.has_live_power() else "Start pedalling to set off (no power meter: set your power with the Trainer button)", 4.0)
 	# Physics (Martin et al. 1998 power model; see ride_physics.gd).
-	corner_limit = RidePhysics.corner_speed(world, s, model.v)
+	corner_limit = 100.0 if is_velodrome else RidePhysics.corner_speed(world, s, model.v)
 	if power >= START_WATTS or grade < STOP_GRADE or not Settings.stop_brake:
 		_idle_t = 0.0
 	elif model.v > 0.05:
@@ -1274,7 +1380,10 @@ func _ride(dt: float) -> void:
 			s -= world.length
 			lap += 1
 			coin_route_finished = coin_route_finished or ride_coins.eligible_distance >= world.length - 1.0
-			hud.toast("Lap %d complete" % lap)
+			var lap_lbl := "Lap %d complete" % lap
+			if is_velodrome:
+				lap_lbl = "Lap %d  ·  Lee Valley 250m" % lap if is_velodrome_indoor else "Lap %d  ·  500m Outdoor Track" % lap
+			hud.toast(lap_lbl)
 		else:
 			s = world.length
 			coin_route_finished = jr == null and coin_route_start < 1.0
@@ -1298,40 +1407,42 @@ func _ride(dt: float) -> void:
 	_race_hold_t = maxf(_race_hold_t - dt, 0.0)
 	seg_signs.update(s, world.length, world.closed, Settings.world_style == "holo", Settings.reveal_ahead, Settings.reveal_behind)
 	_place_rider(dt)
-	xings.update(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
-	if jr != null:
-		jr.update_xings(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
-	LiveSheep.rider_pos = rider.global_position
-	LiveSheep.rider_speed = model.v
-	if pigeons == null and not args.has("no-pigeons"):
-		pigeons = Node3D.new()
-		pigeons.set_script(preload("res://scripts/pigeons.gd"))
-		add_child(pigeons)
-		pigeons.call("setup", world)
-	if pigeons != null:
-		pigeons.call("update", s, rider.global_position, model.v, dt)
-	if pheasants == null and not args.has("no-pheasants"):
-		pheasants = Node3D.new()
-		pheasants.set_script(preload("res://scripts/pheasants.gd"))
-		add_child(pheasants)
-		pheasants.call("setup", world)
-	if pheasants != null:
-		pheasants.call("update", s, rider.global_position, model.v, dt)
-	if weather == null:
-		weather = Node3D.new()
-		weather.set_script(preload("res://scripts/weather.gd"))
-		add_child(weather)
-		weather.call("setup", world, _season, "clear" if Settings.low() else str(args.get("weather", Settings.weather)))
-		_sky_time()
-		print("Weather: " + str(weather.get("kind")))
-		hud.toast("Weather: " + str((weather.get("NAMES") as Dictionary).get(weather.get("kind"), "")), 3.0)
-	weather.call("update", cam.global_position, rider.global_position.y, dt)
+	if not is_velodrome:
+		xings.update(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
+		if jr != null:
+			jr.update_xings(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
+		LiveSheep.rider_pos = rider.global_position
+		LiveSheep.rider_speed = model.v
+		if pigeons == null and not args.has("no-pigeons"):
+			pigeons = Node3D.new()
+			pigeons.set_script(preload("res://scripts/pigeons.gd"))
+			add_child(pigeons)
+			pigeons.call("setup", world)
+		if pigeons != null:
+			pigeons.call("update", s, rider.global_position, model.v, dt)
+		if pheasants == null and not args.has("no-pheasants"):
+			pheasants = Node3D.new()
+			pheasants.set_script(preload("res://scripts/pheasants.gd"))
+			add_child(pheasants)
+			pheasants.call("setup", world)
+		if pheasants != null:
+			pheasants.call("update", s, rider.global_position, model.v, dt)
+		if weather == null:
+			weather = Node3D.new()
+			weather.set_script(preload("res://scripts/weather.gd"))
+			add_child(weather)
+			weather.call("setup", world, _season, "clear" if Settings.low() else str(args.get("weather", Settings.weather)))
+			_sky_time()
+			print("Weather: " + str(weather.get("kind")))
+			hud.toast("Weather: " + str((weather.get("NAMES") as Dictionary).get(weather.get("kind"), "")), 3.0)
+		weather.call("update", cam.global_position, rider.global_position.y, dt)
 	rider.animate({
 		"cadence": cadence, "coasting": model.coasting, "speed": v,
-		"curvature": RidePhysics.curvature(world, s), "effort": power / maxf(float(Settings.ftp), 60.0),
+		"curvature": 0.0 if is_velodrome else RidePhysics.curvature(world, s), "effort": power / maxf(float(Settings.ftp), 60.0),
 		"stand": model.pos_target["stand"], "tuck": model.pos_target["tuck"],
 		"drops": model.pos_target["drops"], "climb": model.pos_target["climb"],
 	}, dt)
+	_place_bike_lamps()
 	_stream(3.0, true)
 	_climb_messages(dt, power)
 	if isolated_climb_end >= 0.0 and s >= isolated_climb_end:
@@ -1874,28 +1985,69 @@ func _place_bike_lamps() -> void:
 		bike_lamps.add_child(fm)
 		_bike_rear_mat = StandardMaterial3D.new()
 		_bike_rear_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_bike_rear_mat.albedo_color = Color(1, 0.1, 0.06)
+		_bike_rear_mat.albedo_color = Color(1.0, 0.12, 0.07)
 		_bike_rear_mat.emission_enabled = true
-		_bike_rear_mat.emission = Color(1, 0.1, 0.06)
-		_bike_rear_mat.emission_energy_multiplier = 6.0
+		_bike_rear_mat.emission = Color(1.0, 0.09, 0.05)
+		_bike_rear_mat.emission_energy_multiplier = 7.0
+		var r_bezel_mat := StandardMaterial3D.new()
+		r_bezel_mat.albedo_color = Color(0.10, 0.11, 0.14)
+		r_bezel_mat.roughness = 0.5
+		var r_bezel := MeshInstance3D.new()
+		var rbm := CylinderMesh.new()
+		rbm.top_radius = 0.032
+		rbm.bottom_radius = 0.032
+		rbm.height = 0.012
+		rbm.radial_segments = 16
+		r_bezel.mesh = rbm
+		r_bezel.material_override = r_bezel_mat
+		r_bezel.position = Vector3(0, 0.80, 0.324)
+		r_bezel.rotation.x = PI * 0.5
+		bike_lamps.add_child(r_bezel)
 		var rm := MeshInstance3D.new()
-		var rb := BoxMesh.new()
-		rb.size = Vector3(0.035, 0.06, 0.02)
-		rm.mesh = rb
+		var rs := SphereMesh.new()
+		rs.radius = 0.030
+		rs.height = 0.060
+		rs.radial_segments = 16
+		rs.rings = 8
+		rm.mesh = rs
+		rm.scale = Vector3(1.0, 1.0, 0.45)
 		rm.material_override = _bike_rear_mat
-		rm.position = Vector3(0, 0.80, 0.33)
+		rm.position = Vector3(0, 0.80, 0.332)
 		bike_lamps.add_child(rm)
-	bike_lamps.global_transform = rider.global_transform
+	bike_lamps.global_transform = rider.frame_world_transform()
 	bike_lamps.visible = sky != null and sky.night_k > 0.2 and Settings.world_style != "holo"
 
 ## Time of day and cloud into the sky, then the ride's weather on top (its fog, mist, cloud).
 func _sky_time() -> void:
+	if sky == null:
+		return
+	if is_velodrome and is_velodrome_indoor:
+		sky.night_k = 0.0
+		RenderingServer.global_shader_parameter_set("night", 0.0)
+		if sky.sun != null:
+			sky.sun.light_color = Color(1.0, 0.97, 0.92)
+			sky.sun.light_energy = 1.45
+			sky.sun.look_at_from_position(Vector3.ZERO, Vector3(-0.22, -0.94, -0.26).normalized(), Vector3.FORWARD)
+		if sky.env != null:
+			sky.env.fog_enabled = false
+			sky.env.volumetric_fog_enabled = false
+			sky.env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+			sky.env.ambient_light_color = Color(0.86, 0.85, 0.82)
+			sky.env.ambient_light_energy = 0.62
+			sky.env.tonemap_exposure = 1.18
+			sky.env.glow_intensity = 0.55
+			sky.env.glow_bloom = 0.06
+		return
+	if sky.env != null:
+		sky.env.fog_enabled = true
 	var cl: float = Settings.clouds
 	if weather != null:
 		cl = weather.call("clouds", cl)
 	sky.set_time(Settings.day_hours(), cl)
 	if weather != null:
 		weather.call("apply_env", sky)
+	if velodrome_outdoor != null and velodrome_outdoor.has_method("set_night"):
+		velodrome_outdoor.call("set_night", sky.night_k)
 
 func _end_weather() -> void:
 	if weather != null:
@@ -2204,14 +2356,26 @@ func _apply_retro() -> void:
 func _place_rider(dt: float) -> void:
 	if world == null:
 		return
-	# On the riding line (WorldData.prepare_line): inside the lane, straightening the road's small
-	# wiggles; the physics and the lean read the same line's curvature.
-	var pose := world.ride_pose(s)
-	var fwd: Vector3 = pose["forward"]
-	var flat: Vector3 = pose["flat_forward"]
-	var pos: Vector3 = pose["pos"] + Vector3(0, 0.03, 0)
-	rider.global_position = pos
-	rider.look_at(pos + fwd, Vector3.UP)
+	var fwd: Vector3
+	var flat: Vector3
+	var pos: Vector3
+	if is_velodrome and velodrome != null:
+		var vp: Dictionary = velodrome.rider_pose_at(s)
+		fwd = vp["fwd"]
+		flat = vp["flat"]
+		var up: Vector3 = vp["up"]
+		pos = (vp["pos"] as Vector3) + up * 0.02
+		rider.global_position = pos
+		rider.look_at(pos + fwd, up)
+	else:
+		# On the riding line (WorldData.prepare_line): inside the lane, straightening the road's small
+		# wiggles; the physics and the lean read the same line's curvature.
+		var pose := world.ride_pose(s)
+		fwd = pose["forward"]
+		flat = pose["flat_forward"]
+		pos = pose["pos"] + Vector3(0, 0.03, 0)
+		rider.global_position = pos
+		rider.look_at(pos + fwd, Vector3.UP)
 	_place_bike_lamps()
 	var heading := atan2(flat.x, -flat.z)
 	if dt > 0.0:
