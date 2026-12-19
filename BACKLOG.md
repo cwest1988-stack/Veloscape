@@ -23,13 +23,6 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 
 ## Inbox
 
-- **Main as committed crashes when a ride starts (found 19 Dec).** A fresh checkout of `38315ab8`, the last
-  commit on main, crashed in 5 of 6 test rides (sogocycle-route, `--autostart`), right after "Ride
-  preparation". The graphics chip resets: DirectX 12 reports DXGI_ERROR_DEVICE_REMOVED in
-  `sprite_trees.gd _shoot_all`, and Vulkan exits with an access violation. V-001 is not the cause (it
-  crashes without it too). The same commit with the main folder's uncommitted changes copied in rode 4 of 4,
-  and the installed game rode 3 of 3. So the fix is somewhere in the uncommitted work: commit it soon, or
-  any fresh checkout and any installer built from main will crash.
 - **Wall art colours (found in V-011).** `tools/make_wall_pixel_art.py` cannot reproduce the committed lime,
   cotswold and gritstone wall pictures: those carry a colour grade (about 7-8 levels redder) that the tool
   doesn't apply. The five new stones (sand, slate, granite, red sandstone, whinstone) are plain tool output,
@@ -97,7 +90,7 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   Chris, 18 Dec: "set rules based on the map, biomes, elevations ... a very british feel, similar style
   architecture in areas, with same stone used".
 - **Plan:** `docs/british_regions.md`. Missing models go to ChatGPT / Codex via `docs/briefs/regional_models.md`.
-- **Status, 18 Dec:** built and reviewed on the branch; not yet merged into main. The builder, region-table
+- **Status, 19 Dec:** merged into main, on top of `6495360a`. The builder, region-table
   and game tests pass, builds are repeatable, and a world built without regions matches the old builder.
   One S10 point fails: on the Weardale test build 31 of 40 stone houses (78%, target 90%) match the wall
   stone next to them, because there is no sandstone row-house model yet (V-012 makes it first). Also
@@ -179,3 +172,6 @@ These need Chris's choices before they become items. One line each is enough.
 ## Done
 
 - 18 Dec 2026 — README rewritten to match the game (`2ea6381e`).
+- 19 Dec 2026 — A fresh checkout of main crashed when a ride started (graphics device reset, 5 of 6 test
+  rides at `38315ab8`). Gone once the main folder's uncommitted work was committed (`6495360a`): 4 of 4
+  test rides with V-011 merged on top.
