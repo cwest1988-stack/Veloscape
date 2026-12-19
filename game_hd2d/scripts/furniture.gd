@@ -6,6 +6,7 @@ extends Node3D
 
 var _face_mats := {}
 var _w: WorldData = null     # the world being built (journey sections: what it owns, _add_instances)
+const HdWallsS := preload("res://scripts/hd_walls.gd")
 
 func build(world: WorldData, lib: MeshLib, tex: SharedTextures) -> void:
 	for c in get_children():
@@ -99,7 +100,13 @@ func _build_grids(world: WorldData, grids: Array, lib: MeshLib, tex: SharedTextu
 		for sd in [-1.0, 1.0]:
 			var wc: Vector3 = Vector3(c.x, (y0 + y1) * 0.5, c.z) + right * float(sd) * (half + 0.25) + Vector3(0, 0.3, 0)
 			_obox(walls, wc, right * 0.25, Vector3(0, 0.42, 0), fwd * (LEN * 0.5 + 0.4) + up * (LEN * 0.5 + 0.4))
-		var stone: ShaderMaterial = (lib.materials["wall"] as ShaderMaterial).duplicate()
+		var smat: Material = lib.materials["wall"]
+		if world.regions != null:
+			# British regions (V-011): the wing walls in the local stone (hd_walls.gd)
+			var rm: Material = HdWallsS.proj_for(world, c.x, c.z)
+			if rm != null:
+				smat = rm
+		var stone: ShaderMaterial = (smat as ShaderMaterial).duplicate()
 		stone.set_shader_parameter("base_color", STONE_COL)
 		_add_mesh(walls, stone)
 		# Bypass gate across the verge beside the grid, in line with its middle.
@@ -590,7 +597,14 @@ func _build_bridges(world: WorldData, lib: MeshLib) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		_bridge_mesh(world, b, st)
-		_add_mesh(st, mat)
+		var bmat := mat
+		if world.regions != null:
+			# British regions (V-011): built of the stone of the village / region it stands in (hd_walls.gd)
+			var bp: Vector3 = world.pose_at(float(b["s"]))["pos"]
+			var rm: Material = HdWallsS.proj_for(world, bp.x, bp.z)
+			if rm != null:
+				bmat = rm
+		_add_mesh(st, bmat)
 	preload("res://scripts/hd_walls.gd").bridge_copings(world, self)   # HD-2D: the walls' coping stones on the parapets
 
 ## Side roads over water (builder junctions.bridge_arms; owner, 15 Nov 2026: "the road to the right
@@ -705,7 +719,14 @@ func _build_arm_bridges(world: WorldData, lib: MeshLib) -> void:
 				_bquad(st, p2, p3, p3 + h, p2 + h, -fa)
 				_bquad(st, p1, p2, p2 + h, p1 + h, axis)
 				_bquad(st, p3, p0, p0 + h, p3 + h, -axis)
-			_add_mesh(st, mat)
+			var amat := mat
+			if world.regions != null:
+				# British regions (V-011): the span in the stone of the place it stands (its middle row)
+				var am: Vector3 = ((L[L.size() / 2] as Vector3) + (R[R.size() / 2] as Vector3)) * 0.5
+				var rm: Material = HdWallsS.proj_for(world, am.x, am.z)
+				if rm != null:
+					amat = rm
+			_add_mesh(st, amat)
 
 func _bridge_mesh(world: WorldData, b: Dictionary, st: SurfaceTool) -> void:
 	var sc: float = b["s"]
@@ -1248,12 +1269,50 @@ func _build_moor_bothies(world: WorldData, lib: MeshLib) -> void:
 		print("Moorland bothies: %d placed" % xfs.size())
 
 
+## British regions (V-011, docs/british_regions.md S6): the farmyard for a farm at (x, z) by its region's farm weights
+## (stone barns in the dales, black timber in the Weald, brick in the Midlands ...) over the tags that have a model, with
+## the same roll r as before (so a farm keeps its pick on every load); among the models of the chosen tag, by where r
+## falls in that tag's share. `vi`, today's pick, when the region gives no weight to any tag there is.
+static func _regional_farm(world: WorldData, x: float, z: float, r: float, tags: PackedStringArray, vi: int) -> int:
+	var fw = world.regions.region_at(x, z).get("farm")
+	if typeof(fw) != TYPE_DICTIONARY:
+		return vi
+	var order := PackedStringArray()      # tags with a model, in model order
+	var tot := 0.0
+	for t in tags:
+		if t != "" and not order.has(t):
+			order.append(t)
+			tot += maxf(float((fw as Dictionary).get(t, 0.0)), 0.0)
+	if tot <= 0.0:
+		return vi
+	var at := r * tot
+	var lo := 0.0
+	var acc := 0.0
+	var pick := ""
+	for t in order:
+		var w := maxf(float((fw as Dictionary).get(t, 0.0)), 0.0)
+		if w <= 0.0:
+			continue
+		pick = t
+		lo = acc
+		acc += w
+		if at < acc:
+			break
+	var ms := PackedInt32Array()
+	for i in tags.size():
+		if tags[i] == pick:
+			ms.append(i)
+	var f := clampf((at - lo) / maxf(acc - lo, 0.000001), 0.0, 0.999999)
+	return ms[int(f * ms.size()) % ms.size()]
+
 ## Place British stone & slate rural farmsteads set back in open ZONE_RURAL pasture/farmland.
 func _build_farmsteads(world: WorldData, lib: MeshLib) -> void:
 	# Voxel farmyards (voxel_houses.gd "voxel_farms"; 26 x 18 m, front +Z) when installed, else the one old model.
 	var vfarms: Array = lib.get_meta("voxel_farms", []) if lib.has_meta("voxel_farms") else []
 	if not lib.near.has("farmstead") and vfarms.is_empty():
 		return
+	# British regions (V-011): each farmyard's tag (stone, timber, dutch, modern, brick; voxel_houses.gd from styles.json)
+	var ftags: PackedStringArray = lib.get_meta("voxel_farm_tags", PackedStringArray()) if lib.has_meta("voxel_farm_tags") else PackedStringArray()
 	var mesh: Mesh = lib.near.get("farmstead")
 	var by_v: Array = []
 	for i in vfarms.size():
@@ -1311,6 +1370,8 @@ func _build_farmsteads(world: WorldData, lib: MeshLib) -> void:
 			else:
 				# the voxel plots face +Z, the old model -Z; the plot's slab reaches 0.8 m under its ground line
 				var vi := int(fposmod(sin(s * 0.0291 + 3.1) * 15731.7, 1.0) * vfarms.size()) % vfarms.size()
+				if world.regions != null and ftags.size() == vfarms.size():
+					vi = _regional_farm(world, cx, cz, fposmod(sin(s * 0.0291 + 3.1) * 15731.7, 1.0), ftags, vi)
 				var fb := Basis(Vector3.UP, yaw + PI)
 				(by_v[vi] as Array).append(Transform3D(fb, Vector3(cx, sum_h / n_h + 0.08, cz)))
 				# no grass / crop cards in the yard (hd_grass honours world meta "grass_clear", 4 m cells)

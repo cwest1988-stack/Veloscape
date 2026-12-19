@@ -400,6 +400,7 @@ class StreetPlan:
         sv = getattr(plan, "small_village", None)
         self.small_village = np.full(street.n, bool(sv[i]) if sv is not None else False)
         self.style = plan.style
+        self.regions = getattr(plan, "regions", None)    # British worlds (plan.py): the route's, for its landmarks
         self.root = plan            # the route's plan: its landmark register (a village's church may be up a street)
         self.i_junction = i
 
@@ -548,17 +549,38 @@ def _arm_index(arms):
             "J": np.array([np.asarray(a.J, np.float64) for a in arms])}
 
 
-def _pick_variant(kind: str, style: str, rng, used=None) -> int:
-    """Which of a kind's models: pubs lean to the stone finish in stone country, to brick elsewhere; each finish
-    already used (used: variant -> times) a third as likely again, so a route's pubs are not all alike."""
+def finish_weights(plan, kind: str, i: int) -> dict:
+    """Weights of a landmark kind's model finishes (the cards' "finish"), for _pick_variant. Not British: pubs lean to
+    the stone finish in stone country, to brick elsewhere (a finish not named weighs 1.2). British worlds (plan.regions,
+    S3): the region's own "pub" (stone / render / brick) or "church" weights at route sample i (the village's middle);
+    a finish the region does not list weighs nothing."""
+    reg = getattr(plan, "regions", None) if plan is not None else None
+    if reg is not None:
+        idx = np.asarray(reg["idx"])
+        r = int(idx[int(np.clip(i, 0, len(idx) - 1))])
+        if r >= 0:
+            w = reg["table"].regions[r].get(kind)
+            if isinstance(w, dict):
+                out = {str(k): float(v) for k, v in w.items()}
+                out["*"] = 0.0
+                return out
+    style = getattr(plan, "style", "") if plan is not None else ""
+    return {"stone": 3.0 if style == "stone" else 0.8, "brick": 0.6 if style == "stone" else 1.8, "*": 1.2}
+
+
+def _pick_variant(kind: str, weights: dict, rng, used=None) -> int:
+    """Which of a kind's models, by its finish (weights: finish_weights); each finish already used (used: variant ->
+    times) a third as likely again, so a route's pubs are not all alike."""
     cards = load_models().get(kind) or []
     if len(cards) <= 1:
         return 0
     w = np.ones(len(cards))
     for k, c in enumerate(cards):
         f = c.get("finish", "")
-        w[k] = {"stone": 3.0 if style == "stone" else 0.8, "brick": 0.6 if style == "stone" else 1.8}.get(f, 1.2)
+        w[k] = weights.get(f, weights.get("*", 1.2))
         w[k] *= 0.33 ** (used or {}).get(k, 0)
+    if not w.sum() > 0:         # (a region with no weight for any finish there is: every one alike)
+        w = np.array([0.33 ** (used or {}).get(k, 0) for k in range(len(cards))])
     k = int(rng.choice(len(cards), p=w / w.sum()))
     if used is not None:
         used[k] = used.get(k, 0) + 1
@@ -619,6 +641,13 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
     reg["run_of"] = np.full(n, -1, np.int32)
     for k, (a, b) in enumerate(runs):
         reg["run_of"][a:b] = ids[k]
+    # The middle of each village's longest built-up run: British worlds take its landmarks' finishes from the region
+    # there (finish_weights).
+    mid_of = {}
+    for k, (a, b) in enumerate(runs):
+        if ids[k] not in mid_of or b - a > mid_of[ids[k]][1]:
+            mid_of[ids[k]] = ((a + b) // 2, b - a)
+    reg["mid_of"] = {v: m for v, (m, _len) in mid_of.items()}
     blocked = {-1: [], 1: []}
     for arm in arms or ():
         r = float(getattr(arm, "hw", 3.0)) + CLEAR_ARM
@@ -633,7 +662,6 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
     for br in bridges or ():
         for sd in (-1, 1):
             blocked[sd].append((float(br["s0"]) - 10.0, float(br["s1"]) + 10.0))
-    style = getattr(plan, "style", "")
     env = {"arms": _arm_index(arms), "water": water}
     reg["env"] = env
     if os.environ.get("VELOSCAPE_LANDMARK_TEST") == "streets":
@@ -656,7 +684,7 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
             length = float(plan.town_len[pieces[0][0]])
             if length > CHURCH_VILLAGE or sum(b - a for a, b in pieces) * SPACING < LANDMARK_RUN:
                 continue
-            var = _pick_variant("church", style, rng)
+            var = _pick_variant("church", finish_weights(plan, "church", reg["mid_of"][vid]), rng)
             card = landmark_card("church", var)
             best = None
             for a, b in pieces:
@@ -684,7 +712,7 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
             village = length <= CHURCH_VILLAGE
             if village and sum(b - a for a, b in pieces) * SPACING < LANDMARK_RUN:
                 continue
-            var = _pick_variant("pub", style, rng)
+            var = _pick_variant("pub", finish_weights(plan, "pub", reg["mid_of"][vid]), rng)
             card = landmark_card("pub", var)
             pw = float(card["width"])
             avoid = []
@@ -722,7 +750,7 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
             continue
         if any(gap(s, q) < PUB_GAP for q in reg["pub_s"]):
             continue
-        var = _pick_variant("pub", style, rng, used)       # (the finishes share one size: the site still fits)
+        var = _pick_variant("pub", finish_weights(plan, "pub", reg["mid_of"][vid]), rng, used)   # (one size: still fits)
         sites[side].append((s, "pub", var))
         reg["pub_s"].append(s)
         if pri == 0:
@@ -771,6 +799,7 @@ def _street_landmarks(street, splan, seed: int):
             return sites
         vid = int(reg["run_of"][near[np.argmin(np.abs(near - i))]])
     village = float(root.town_len[i]) <= CHURCH_VILLAGE
+    mid = int(reg.get("mid_of", {}).get(vid, i))     # the village's middle on the route (finish_weights)
     rng = np.random.default_rng([seed & 0xFFFFFFFF, 0x5713])
     env = dict(reg.get("env") or {})
     ai = env.get("arms")
@@ -781,7 +810,7 @@ def _street_landmarks(street, splan, seed: int):
     lo, hi_end = STREET_START + 4.0, street.town_len - SITE_EDGE
     taken = []
     if village and models.get("church") and vid not in reg["church_runs"]:
-        var = _pick_variant("church", splan.style, rng)
+        var = _pick_variant("church", finish_weights(splan, "church", mid), rng)
         card = landmark_card("church", var)
         got = _scan(street, splan, card, lo, hi_end - float(card["width"]), True, {}, rng, env=env)
         if got is not None:
@@ -800,7 +829,7 @@ def _street_landmarks(street, splan, seed: int):
             return min(d, L - d) if reg["closed"] else d
         want = (village and vid not in reg["pub_runs"]) or (not village and float(splan.town_dist[0]) < 120.0)
         if want and all(gap(q) >= PUB_GAP for q in reg["pub_s"]):
-            var = _pick_variant("pub", splan.style, rng, reg.setdefault("pub_finishes", {}))
+            var = _pick_variant("pub", finish_weights(splan, "pub", mid), rng, reg.setdefault("pub_finishes", {}))
             card = landmark_card("pub", var)
             pw = float(card["width"])
             keep = None

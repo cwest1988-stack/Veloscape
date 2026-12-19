@@ -51,6 +51,14 @@ static func apply(lib: MeshLib) -> void:
 	if not DirAccess.dir_exists_absolute(root):
 		return
 	var t0 := Time.get_ticks_msec()
+	# What each model shows (V-011, docs/british_regions.md S7: assets/models_voxel/styles.json, keys "set/file.glb"):
+	# its finish, stone, church and farm tags, for worlds with British regions only (scatter.gd, furniture.gd).
+	var styles := {}
+	var spath := root.path_join("styles.json")
+	if FileAccess.file_exists(spath):
+		var sj = JSON.parse_string(FileAccess.get_file_as_string(spath))
+		if typeof(sj) == TYPE_DICTIONARY and typeof((sj as Dictionary).get("models")) == TYPE_DICTIONARY:
+			styles = sj["models"]
 	var lists := {}
 	for sname in ["terrace", "semi", "detached", "shop", "pub", "cottage", "cottage_row", "bungalow", "church"]:
 		var files: Array = []
@@ -88,6 +96,11 @@ static func apply(lib: MeshLib) -> void:
 				schools.append(apartment_dir.path_join(filename))
 	var vox_types := {}
 	var vox_finish := {}
+	# (V-011, British regions only) index-parallel to lod_variants[type]: styles.json's finish (shops, pubs, schools and
+	# flats -1, dealt as before), the model's stone ("" if not stone) and church tag ("" if none)
+	var vox_styled := {}
+	var vox_tone := {}
+	var vox_church := {}
 	var swapped := 0
 	var meshes_made := 0
 	var keys: Array = lib.lod_variants.keys()
@@ -114,10 +127,12 @@ static func apply(lib: MeshLib) -> void:
 				folder = _first_folder(lib, slot)
 			var fcard := _card(slot, folder)
 			var fl: Array = []  # Heatherwick apartments and schools use the legacy plot cards.
+			var fl_tone := PackedStringArray()
 			for f in schools:
 				var sm := _house(str(f), fcard)
 				if sm != null:
 					fl.append(sm)
+					fl_tone.append("")
 					meshes_made += 1
 			if fl.is_empty():
 				continue
@@ -127,6 +142,9 @@ static func apply(lib: MeshLib) -> void:
 			ff.resize(fl.size())
 			ff.fill(-1)
 			vox_finish[tname] = ff
+			vox_styled[tname] = ff
+			vox_tone[tname] = fl_tone
+			vox_church[tname] = fl_tone
 			vox_types[tname] = CELL_ROW
 			swapped += 1
 			continue
@@ -140,23 +158,35 @@ static func apply(lib: MeshLib) -> void:
 		var card := _card(slot, folder)
 		var ms: Array = []
 		var fams := PackedInt32Array()
+		var fams_st := PackedInt32Array()
+		var tones := PackedStringArray()
+		var chs := PackedStringArray()
 		for f in files:
 			var m := _house(str(f), card)
 			if m != null:
 				ms.append(m)
 				fams.append(-1 if set_name in ["shop", "pub"] else finish_of(str(f)))
+				var sv = styles.get(str(f).get_base_dir().get_file() + "/" + str(f).get_file())
+				var sty: Dictionary = sv if typeof(sv) == TYPE_DICTIONARY else {}
+				fams_st.append(-1 if set_name in ["shop", "pub"] else finish_of(str(f), sty))
+				tones.append(str(sty.get("tone", "")) if fams_st[-1] == FIN_STONE else "")
+				chs.append(str(sty.get("church", "")))
 				meshes_made += 1
 		if ms.is_empty():
 			continue
 		lib.lod_variants[tname] = ms
 		lib.near[tname] = ms[0]
 		vox_finish[tname] = fams
+		vox_styled[tname] = fams_st
+		vox_tone[tname] = tones
+		vox_church[tname] = chs
 		vox_types[tname] = CELL_ROW if set_name in ["terrace", "cottage_row"] else CELL_HOUSE
 		swapped += 1
 	lib.set_meta("voxel_types", vox_types)
 	# Farmyards (owner: "Now do farm buildings. Again several varieties"): assets/models_voxel/farm F1-F5, 26 x 18 m plots
 	# centred on their middle, front +Z; furniture.gd _build_farmsteads deals one per farm.
 	var farms: Array = []
+	var farm_tags := PackedStringArray()     # (V-011) parallel to farms: styles.json "farm" (stone, timber, dutch, modern, brick)
 	var fdir := root.path_join("farm")
 	if DirAccess.dir_exists_absolute(fdir):
 		var ff: Array = []
@@ -168,19 +198,30 @@ static func apply(lib: MeshLib) -> void:
 			var m := _house(str(f), {"width": 26.0, "front": 9.0})
 			if m != null:
 				farms.append(m)
+				var fv = styles.get("farm/" + str(f).get_file())
+				farm_tags.append(str((fv as Dictionary).get("farm", "")) if typeof(fv) == TYPE_DICTIONARY else "")
 	lib.set_meta("voxel_farms", farms)
+	lib.set_meta("voxel_farm_tags", farm_tags)
 	lib.set_meta("voxel_finish", vox_finish)
+	lib.set_meta("voxel_finish_styled", vox_styled)
+	lib.set_meta("voxel_tone", vox_tone)
+	lib.set_meta("voxel_church", vox_church)
 	print("Voxel houses: %d house types from assets/models_voxel (%s), %d meshes, %d ms" % [swapped,
 		", ".join(lists.keys().map(func(s): return "%s %d" % [s, (lists[s] as Array).size()])), meshes_made, Time.get_ticks_msec() - t0])
 
 ## The finish a model's file name gives (owner: "Make villages or areas have similar styles finishes"):
 ## 0 red / brown / dark brick (and brick with Tudor or tile hanging), 1 light (render, pebbledash, roughcast,
 ## whitewash, thatched white), 2 yellow / buff brick, 3 stone. scatter.gd _split_finish deals by area with them.
+## `styled` (V-011, British worlds): the model's styles.json entry; its "finish" (red | light | yellow | stone: what the
+## model shows, e.g. B2 is buff brick and K3 flint, whatever the name says) wins over the name.
 const FIN_RED := 0
 const FIN_LIGHT := 1
 const FIN_YELLOW := 2
 const FIN_STONE := 3
-static func finish_of(path: String) -> int:
+static func finish_of(path: String, styled := {}) -> int:
+	var sf := ["red", "light", "yellow", "stone"].find(str(styled.get("finish", "")))
+	if sf >= 0:
+		return sf
 	var n := path.get_file().to_lower()
 	for w in ["stone", "grit", "cotswold"]:
 		if n.contains(w):

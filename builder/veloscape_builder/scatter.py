@@ -16,6 +16,7 @@ from . import junctions as jmod
 from . import roadside as rs
 from . import houses as hs
 from . import plan as pl
+from . import regions as regmod
 from .plan import Gate
 from .gpx import SPACING
 from .noise import Noise, hash01, smoothstep
@@ -223,7 +224,10 @@ class TileScatter:
         cls.plot_stats[key] = cls.plot_stats.get(key, 0) + n
 
     def __init__(self, i, j, seed, cls_pad, H_pad, road_d_pad, sampler, route, osm, water, treeline, region_style,
-                 osm_mapped_pad, zone=None, upland_m=rs.UPLAND_M, arms=None, plan=None):
+                 osm_mapped_pad, zone=None, upland_m=rs.UPLAND_M, arms=None, plan=None, regions=None, moor_grid=None):
+        """regions (British worlds, backlog V-011): the world's regions.RegionGrid; walls, trees, crags, moor shrubs
+        and house finishes then follow the region's rules. moor_grid: the grid whose moor line the moor shrubs
+        follow (None: upland_m, as given by --upland). Without regions everything is as before."""
         self.i, self.j = i, j
         self.ox, self.oz = i * TILE, j * TILE
         self.seed = seed
@@ -231,6 +235,7 @@ class TileScatter:
         # there too, so a tile is the same whichever section builds it (0 offset for ordinary worlds).
         pox, poz = float(getattr(route.proj, "ox", 0.0)), float(getattr(route.proj, "oz", 0.0))
         gi, gj = int(round(pox / TILE)), int(round(poz / TILE))
+        self.gi_gj = (gi, gj)
         self.rng = np.random.default_rng([seed & 0xFFFFFFFF, (i + gi + 100000) & 0xFFFFFFFF, (j + gj + 100000) & 0xFFFFFFFF])
         self.noise = Noise(seed ^ 0x51ED, pox, poz)
         self.cls = cls_pad
@@ -257,6 +262,8 @@ class TileScatter:
         self.arm_index = arms
         # Route-wide roadside plan (plan.py): boundary kinds, woods and field gates from the terrain.
         self.plan = plan
+        self.regions = regions
+        self.moor_grid = moor_grid
         self.arms_near = arms.near(self.ox, self.oz, self.ox + TILE, self.oz + TILE, 48.0) if arms is not None else []
 
     # -- raster helpers -------------------------------------------------
@@ -430,7 +437,7 @@ class TileScatter:
                     ang = math.atan2(t[1], t[0])
                     self._emit_rect(cx, cz, length, depth, ang, rng.uniform(4.8, 6.2), "gable")
         # Farmsteads dotted through open farmland: a house and a barn.
-        for _ in range(3):
+        for k_farm in range(3):
             if rng.random() > 0.45:
                 continue
             cx, cz = self.ox + rng.uniform(40, TILE - 40), self.oz + rng.uniform(40, TILE - 40)
@@ -449,7 +456,18 @@ class TileScatter:
             # proper farm shed (game props shader style 3) with a second, lower one beside it.
             cards = [c for c in (hs.load_models().get("detached") or []) if c.get("kit")]
             done = False
-            if cards:
+            if cards and self.regions is not None:
+                # British worlds: the farmhouse in the house palette where it stands, from a stream of its own
+                # (never the tile's, so the region's palette moves nothing else in the tile)
+                gi, gj = self.gi_gj
+                frng = np.random.default_rng([self.seed & 0xFFFFFFFF, (self.i + gi + 100000) & 0xFFFFFFFF,
+                                              (self.j + gj + 100000) & 0xFFFFFFFF, 0xFA, k_farm])
+                card = cards[int(frng.integers(len(cards)))]
+                away = np.array([-sa, ca])
+                fm = np.array([cx, cz]) - away * float(card["depth"]) / 2
+                done = self._emit_model(card, fm, np.array([ca, sa]), away, rng=frng,
+                                        finish=self._kit_finish(card, frng, cx, cz))
+            elif cards:
                 card = cards[int(rng.integers(len(cards)))]
                 away = np.array([-sa, ca])
                 fm = np.array([cx, cz]) - away * float(card["depth"]) / 2
@@ -783,11 +801,25 @@ class TileScatter:
             rec["why"] = why
         TileScatter.landmarks.append(rec)
 
-    def _kit_finish(self, card, rng):
-        """(wall, roof, door, secondary) finish numbers for a kit house (game house_kit.gdshader)."""
+    def _kit_finish(self, card, rng, x=None, z=None):
+        """(wall, roof, door, secondary) finish numbers for a kit house (game house_kit.gdshader).
+        British worlds (self.regions; x, z = where the house stands): the house palette there (the settlement's,
+        else the region's, regions.RegionGrid.palette_at): its kit wall if the model offers it, else the model's
+        first wall in the palette's main finish family, else in its second, else the model's own pick; likewise
+        its kit roof. The draws are the same four whatever the palette says."""
         f = card.get("finishes") or {}
         walls, roofs, secs = f.get("walls") or [0], f.get("roofs") or [0], f.get("second") or [3]
         wall = int(rng.choice(walls))
+        if self.regions is not None and x is not None:
+            roof, door, sec = int(rng.choice(roofs)), int(rng.integers(8)), int(rng.choice(secs))
+            pal = self.regions.palette_at(float(x), float(z))
+            if pal:
+                offer = [int(w) for w in walls]
+                fam = [w for fin in (pal["main"], pal["second"]) for w in offer
+                       if w in regmod.KIT_FAMILY.get(int(fin), ())]       # (the model's own order)
+                wall = int(pal["kit_wall"]) if int(pal["kit_wall"]) in offer else (fam[0] if fam else wall)
+                roof = int(pal["kit_roof"]) if int(pal["kit_roof"]) in [int(r) for r in roofs] else roof
+            return wall, roof, door, sec
         if self.style == "stone" and rng.random() < 0.3:
             wall = 6                                     # stone country: some stone houses
         return wall, int(rng.choice(roofs)), int(rng.integers(8)), int(rng.choice(secs))
@@ -837,7 +869,7 @@ class TileScatter:
         tint = [1.0, 1.0, 1.0, 1.0]
         if card.get("kit"):
             r = rng if rng is not None else self.rng
-            tint = self._kit_colour(finish if finish is not None else self._kit_finish(card, r), r)
+            tint = self._kit_colour(finish if finish is not None else self._kit_finish(card, r, *front_mid), r)
         elif rng is not None:
             b = float(rng.uniform(0.88, 1.04))
             warm = float(rng.uniform(-0.035, 0.035))
@@ -907,7 +939,8 @@ class TileScatter:
         mw, md = float(card["width"]), float(card["depth"])
         front = hs.model_front(card)
         side = plot.side
-        fin = self._kit_finish(card, rng)
+        ip = int(np.clip(round(plot.s / SPACING), 0, self.route.n - 1))     # (British: the palette at the plot)
+        fin = self._kit_finish(card, rng, self.route.x[ip], self.route.z[ip])
         family = card.get("family", "")
         gcards = hs.garage_cards() if plot.garage > 0 else []
         gcard = gcards[int(rng.integers(len(gcards)))] if gcards else None
@@ -1562,8 +1595,20 @@ class TileScatter:
             return None
         kind = self.plan.kind_name(i, side)
         if kind == "hedge" and zone == rs.UPLAND:
-            kind = "wall"
+            kind = "wall" if self._region_walls(i) > 0 else "wire"   # (no drystone where the region has none)
         return kind
+
+    def _region_walls(self, i) -> float:
+        """The `walls` of the region at sample i of the current route (British worlds; 1 otherwise): the plan's own
+        per-sample record values on the route, the grid's region on a side street."""
+        if self.regions is None:
+            return 1.0
+        rw = getattr(self.plan, "region_walls", None)
+        if rw is not None and len(rw) == self.route.n:
+            return float(rw[int(np.clip(i, 0, len(rw) - 1))])
+        i = int(np.clip(i, 0, self.route.n - 1))
+        r = int(self.regions.region_at(self.route.x[i:i + 1], self.route.z[i:i + 1])[0])
+        return float(self.regions.table.vector("walls")[r]) if r >= 0 else 1.0
 
     def _boundary_point(self, s, side, kind):
         """Point on the roadside boundary line at route distance s, and the unit vector into the field."""
@@ -1866,21 +1911,33 @@ class TileScatter:
         if not len(x):
             return
         h = self._height(x, z)
+        # British worlds: the region's moor line at each point (unless --upland set one height)
+        ml = self.moor_grid.rule("moor_line", x, z).astype(np.float64) if self.moor_grid is not None else self.upland_m
         gx, gz = self.noise.at(x, z)   # journey plane (noise.py)
         patch = smoothstep(-0.25, 0.45, self.noise.fbm(gx / 16 + 40, gz / 16 - 40, 2))
         near = 1.0 - 0.7 * smoothstep(hwm + 10, hwm + rs.ZONE_REACH, d)
-        climb = 0.45 + 0.55 * smoothstep(self.upland_m, self.upland_m + 60, h)
+        climb = 0.45 + 0.55 * smoothstep(ml, ml + 60, h)
         keep = self.rng.random(len(x)) < (0.05 + 0.4 * patch) * near * climb
         keep &= self._river_clear(x, z, 0.5)
         x, z, h = x[keep], z[keep], h[keep]
+        if self.moor_grid is not None:
+            ml = ml[keep]
         n = len(x)
         if not n:
             return
         rng = self.rng
         pick = rng.random(n)
-        gorse = pick < 0.16 * (1 - smoothstep(self.upland_m + 40, self.upland_m + 180, h))
+        gorse = pick < 0.16 * (1 - smoothstep(ml + 40, ml + 180, h))
         lavender = (~gorse) & (pick > 0.84)
         heather = ~(gorse | lavender)
+        if self.regions is not None:
+            # British moors: no lavender (its share is heather on the moor, gorse below the moor line), and
+            # heather only as much as the region's moor_cover (grass moor in the wet west)
+            low = lavender & (h < ml)
+            gorse |= low
+            heather |= lavender & ~low
+            lavender = np.zeros(n, bool)
+            heather &= rng.random(n) < self.regions.rule("moor_cover", x, z)
         yaw = rng.uniform(0, 2 * np.pi, n)
         for kind, mk, hgt, wid in (("heather", heather, (0.28, 0.6), (1.6, 2.6)),
                                    ("lavender", lavender, (0.42, 0.75), (1.1, 1.6)),
@@ -2056,10 +2113,22 @@ class TileScatter:
             return
         rng = self.rng
         con_share = CONIFER_SHARE[cls] + 0.5 * smoothstep(self.treeline - 700, self.treeline - 100, h)
+        gb = self.regions is not None
+        if gb:
+            # British worlds (backlog V-011): the region's tree limit (none above it but in the map's own woods)
+            # and, in woods the map does not have, its conifer share from 200 to 550 m
+            r_, c_ = self._px(x, z)
+            mapped = self.osm_mapped[r_, c_] & np.isin(self.cls[r_, c_], FOREST)
+            tl = self.regions.rule("tree_limit", x, z).astype(np.float64)
+            con_share = np.where(mapped, con_share, CONIFER_SHARE[cls]
+                                 + self.regions.rule("conifer", x, z) * smoothstep(200.0, 550.0, h))
         gx, gz = self.noise.at(x, z)   # journey plane (noise.py)
         con_share += np.where(cls == FOREST_MIXED, 0.35 * self.noise.fbm(gx / 90, gz / 90, 2), 0)
         conifer = rng.random(n) < con_share
-        near_line = smoothstep(self.treeline, self.treeline - 400, h) * 0.5 + 0.5
+        if gb:
+            near_line = smoothstep(tl, tl - 150.0, h) * 0.5 + 0.5
+        else:
+            near_line = smoothstep(self.treeline, self.treeline - 400, h) * 0.5 + 0.5
         solitary = ~np.isin(cls, FOREST)
         height = np.where(conifer, rng.uniform(11, 25, n), rng.uniform(8, 18, n)) * near_line
         height = np.where(solitary & ~conifer, height * 1.12, height)
@@ -2078,6 +2147,8 @@ class TileScatter:
             ok = height >= 4.0
             if not ok.all():
                 x, z, h, cls, conifer, height = x[ok], z[ok], h[ok], cls[ok], conifer[ok], height[ok]
+                if gb:
+                    mapped, tl = mapped[ok], tl[ok]
                 n = len(x)
                 if n == 0:
                     return
@@ -2090,6 +2161,7 @@ class TileScatter:
         tint[yellow, 0] *= 1.18
         tint[yellow, 2] *= 0.8
         variant = rng.integers(0, 3, n)
+        grow = (mapped | (h < tl)) if gb else np.ones(n, bool)    # (dropped after the draws: their count is kept)
         for kind_cond, kind in (
             (conifer & (variant != 2), "tree_conifer_0"),
             (conifer & (variant == 2), "tree_conifer_1"),
@@ -2097,7 +2169,7 @@ class TileScatter:
             ((~conifer) & (variant == 1), "tree_broad_1"),
             ((~conifer) & (variant == 2), "tree_broad_2"),
         ):
-            m = kind_cond
+            m = kind_cond & grow
             if not m.any():
                 continue
             s = height[m]
@@ -2163,6 +2235,8 @@ class TileScatter:
         band = np.mod((hh + wob) / CRAG_BAND, 1.0) < 0.4
         cell = (np.floor(x / 24.0) * 73856093.0 + np.floor(z / 24.0) * 19349663.0 + self.seed) % 1000.0
         p = np.where(band & (cell < 800.0), 0.75 + 0.2 * np.clip((sl - 31.0) / 10.0, 0.0, 1.0), 0.0)
+        if self.regions is not None:
+            p = p * self.regions.rule("crags", x, z)    # British worlds: as craggy as the region (backlog V-011)
         keep = ((zn == rs.RURAL) | (zn == rs.UPLAND)) & (edge > 3.0) & (edge < 30.0) & ~self.block[r, c]             & (self.cls[r, c] != WATER) & (sl > CRAG_DEG) & (self.rng.random(len(x)) < p)
         x, z, sl = x[keep], z[keep], sl[keep]
         if len(x):
@@ -2267,11 +2341,43 @@ class TileScatter:
         else:
             lines = self._procedural_boundaries()
         for kind, pts in lines:
-            self._emit_line(kind, pts)
+            if kind is not None:     # (British fens: some fields have no boundary)
+                self._emit_line(kind, pts)
 
-    def _boundary_kind(self, h, slope=0.0):
+    def _field_rules(self, x, z):
+        """British worlds: the region rules a back-field boundary reads, at points (arrays): one tuple per point of
+        (hedge_top, wall_from, ditch_below, walls blurred, the region's own walls, lowland is wall, lowland is bank)."""
+        g = self.regions
+        x = np.asarray(x, np.float64).ravel()
+        z = np.asarray(z, np.float64).ravel()
+        r = np.maximum(g.region_at(x, z).astype(np.int64), 0)
+        cols = (g.rule("hedge_top", x, z), g.rule("wall_from", x, z), g.rule("ditch_below", x, z), g.rule("walls", x, z),
+                g.table.vector("walls")[r], g.table.vector("lowland")[r] == regmod.LOWLAND["wall"],
+                g.table.vector("lowland")[r] == regmod.LOWLAND["bank"])
+        return [tuple(float(c[k]) for c in cols) for k in range(len(x))]
+
+    def _boundary_kind(self, h, slope=0.0, rules=None):
         """Field boundary from the lie of the land: walls on steep and high ground (more so in stone
-        country), otherwise mostly hedges, with some post-and-wire and the odd rail fence."""
+        country), otherwise mostly hedges, with some post-and-wire and the odd rail fence.
+        rules (British worlds, _field_rules at the boundary): the region's instead (S3): no boundary or wire on
+        the levels below its ditch line, never a wall where it has none, walls by its hedge and wall lines
+        elsewhere. None: no boundary. One draw either way."""
+        if rules is not None:
+            hedge_top, wall_from, ditch_below, walls, walls_rec, wall_low, bank = rules
+            u = self.rng.random()
+            if h < ditch_below:
+                return "wire" if u < 0.5 else None
+            t = pl.band(hedge_top, wall_from, h)
+            if walls_rec <= 0:
+                w = np.array([0.7 * ((1 - t) + 0.2), 0.24, 0.06])
+                return ("hedge", "wire", "fence")[pl._pick_u(w, u)]
+            p_wall = min(0.95, walls * (0.06 + 0.75 * smoothstep(7.0, 18.0, slope) + 0.9 * t + (0.5 if wall_low else 0.0)))
+            if bank:
+                p_wall *= t   # bank country: no drystone walls below the hedge line, steep or not
+            if u < p_wall:
+                return "wall"
+            u = (u - p_wall) / (1 - p_wall)
+            return "hedge" if u < 0.7 else ("wire" if u < 0.94 else "fence")
         if self.plan is None and (self.style == "stone" or h > 230):
             return "wall"
         stone = {"stone": 1.0, "brick": 0.3}.get(self.style, 0.6)
@@ -2308,12 +2414,14 @@ class TileScatter:
                 if ok and not gate:
                     run.append(p)
                 if (not ok or gate) and len(run) > 2:
-                    out.append((self._boundary_kind(self._height(run[0][:1], run[0][1:])[0]), np.array(run)))
+                    out.append((self._boundary_kind(self._height(run[0][:1], run[0][1:])[0], rules=self._rules1(run[0])),
+                                np.array(run)))
                 if not ok or gate:
                     run = []
                 last_i = i
             if len(run) > 2:
-                out.append((self._boundary_kind(self._height(run[0][:1], run[0][1:])[0]), np.array(run)))
+                out.append((self._boundary_kind(self._height(run[0][:1], run[0][1:])[0], rules=self._rules1(run[0])),
+                            np.array(run)))
         # 2) Field boundaries: small OSM field polygons, or Voronoi patchwork.
         small_fields = []
         if self.osm and self.osm.available and self.plan is None:
@@ -2326,7 +2434,8 @@ class TileScatter:
                     small_fields.append(ring)
         if small_fields:
             for ring in small_fields:
-                out.append((self._boundary_kind(self._height(ring[:1, 0], ring[:1, 1])[0]), ring))
+                out.append((self._boundary_kind(self._height(ring[:1, 0], ring[:1, 1])[0], rules=self._rules1(ring[0])),
+                            ring))
         else:
             sp = 95.0
             n = int(TILE / sp) + 3
@@ -2343,6 +2452,7 @@ class TileScatter:
                 vor = Voronoi(np.column_stack([px, pz]))
             except Exception:  # noqa: BLE001
                 return out
+            ridges = []
             for (a, b) in vor.ridge_vertices:
                 if a < 0 or b < 0:
                     continue
@@ -2358,9 +2468,19 @@ class TileScatter:
                     continue
                 if self.block[r, c].any() or (self.slope[r, c] > 25).any():
                     continue
-                out.append((self._boundary_kind(self._height(mid[:1], mid[1:])[0], float(self.slope[r, c].mean())),
-                            np.array([pa, pb])))
+                ridges.append((pa, pb, mid, float(self.slope[r, c].mean())))
+            # (the region rules for every ridge at once; the draws stay one per ridge in the same order)
+            rules = (self._field_rules([m[0] for _, _, m, _ in ridges], [m[1] for _, _, m, _ in ridges])
+                     if self.regions is not None and ridges else [None] * len(ridges))
+            for (pa, pb, mid, sl), ru in zip(ridges, rules):
+                kind = self._boundary_kind(self._height(mid[:1], mid[1:])[0], sl, rules=ru)
+                if kind is not None:
+                    out.append((kind, np.array([pa, pb])))
         return out
+
+    def _rules1(self, p):
+        """_field_rules at one point (None without regions)."""
+        return self._field_rules(p[:1], p[1:2])[0] if self.regions is not None else None
 
     def _emit_line(self, kind, pts, roadside=False, clip=True, verge_side=False):
         """Wall / hedge / fence along a polyline. roadside=True: placed by the zone rules (roadside

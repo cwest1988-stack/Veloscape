@@ -784,7 +784,15 @@ func _add_type(node: Node3D, cell: Dictionary, tname: String, buf: PackedFloat32
 		var parts: Array
 		if vox.has(tname):
 			var fin: Dictionary = lib.get_meta("voxel_finish", {}) if lib.has_meta("voxel_finish") else {}
-			parts = _split_finish(buf, n, fin.get(tname, PackedInt32Array()), float(vox[tname]), str(world.manifest.get("style", "")), node.position)
+			var fams: PackedInt32Array = fin.get(tname, PackedInt32Array())
+			var tones := PackedStringArray()
+			var chs := PackedStringArray()
+			if world.regions != null and lib.has_meta("voxel_finish_styled"):
+				# British regions (V-011): what each model shows (styles.json via voxel_houses.gd), its stone and church tag
+				fams = (lib.get_meta("voxel_finish_styled") as Dictionary).get(tname, fams)
+				tones = (lib.get_meta("voxel_tone", {}) as Dictionary).get(tname, tones)
+				chs = (lib.get_meta("voxel_church", {}) as Dictionary).get(tname, chs)
+			parts = _split_finish(buf, n, fams, float(vox[tname]), str(world.manifest.get("style", "")), node.position, tones, chs, world.regions)
 		else:
 			parts = _split_stretches(buf, n, meshes.size()) if tname in STRETCH_TYPES else _split(buf, n, meshes.size())
 		var far_list: Array = []
@@ -815,7 +823,18 @@ func _add_type(node: Node3D, cell: Dictionary, tname: String, buf: PackedFloat32
 				cell["props"].append(vm)
 				cell["show"] = null      # made hidden: the next LOD pass shows it with the cell
 		return
-	var mmi := _make_mmi(node, lib.near[tname], buf, n, not (tname in NO_SHADOW))
+	var pmesh: Mesh = lib.near[tname]
+	if tname == "gatepost" and world.regions != null and n > 0 and HdWalls.active():
+		# British regions (V-011): the cell's gateway pillars in the stone of the village / region round them (hd_walls.gd)
+		var mx := 0.0
+		var mz := 0.0
+		for idx in n:
+			mx += buf[idx * 16 + 3]
+			mz += buf[idx * 16 + 11]
+		var gm: Mesh = HdWalls.pillar_for(world, node.position.x + mx / n, node.position.z + mz / n)
+		if gm != null:
+			pmesh = gm
+	var mmi := _make_mmi(node, pmesh, buf, n, not (tname in NO_SHADOW))
 	_prop_range(mmi, tname)
 	cell["props"].append(mmi)
 	# Pieces arrive over several frames (_jobs) and are made hidden; a cell already shown would never
@@ -881,10 +900,13 @@ static func area_finish(x: float, z: float) -> Vector2i:
 		second = (main + 1 + int(_hash01(ax, az, 3) * 3.0)) % 4
 	return Vector2i(main, second)
 
-static func _split_finish(buf: PackedFloat32Array, n: int, fams: PackedInt32Array, cell: float, district: String, tile_offset: Vector3) -> Array:
+static func _split_finish(buf: PackedFloat32Array, n: int, fams: PackedInt32Array, cell: float, district: String, tile_offset: Vector3,
+		tones := PackedStringArray(), church := PackedStringArray(), regions = null) -> Array:
 	var k := fams.size()
 	if k == 0 or fams[0] < 0:
 		return _split_stretches(buf, n, maxi(k, 1), cell)
+	if regions != null:
+		return _split_regional(buf, n, fams, cell, tile_offset, tones, church, regions)
 	var by_fin: Array = [[], [], [], []]
 	for v in k:
 		(by_fin[clampi(fams[v], 0, 3)] as Array).append(v)
@@ -919,6 +941,161 @@ static func _split_finish(buf: PackedFloat32Array, n: int, fams: PackedInt32Arra
 				p.append_array(buf.slice(idx * 16, idx * 16 + 16))
 		parts.append(p)
 	return parts
+
+## British regions (V-011, docs/british_regions.md S6; world.regions): one look per village. A plot cell (the same
+## cell m as above: a terrace row keeps one model) takes the palette of the village it is in (WorldRegions.house_palette
+## at the cell's middle: main and second finish, the main one's share, the village's stone), or its region's default
+## outside villages. The village core (within core_r of its centre) is all main finish; outside it the second finish
+## comes in GROUP_M groups (a side street, the edge of a town), never as odd single houses. A stone plot takes a model
+## of the village's stone (voxel_tone, from styles.json), else of a stone that stands in for it (STONE_STAND_INS; red
+## sandstone: the red brick models), else the second finish: never a stone of another country. Churches (models with a
+## church tag) deal by the region's church weights over the tags that have a model; a region without any deals them as
+## houses. Cells are in world metres, so a village looks the same whichever tile its plots come with. No palette at all
+## (a cell off the regions): the area finish of before.
+const GROUP_M := 80.0
+const STONE_STAND_INS := {"sand": ["sand", "grit", "lime"], "grit": ["grit", "sand"], "whin": ["whin", "grit", "sand"],
+	"slate": ["slate", "grit", "sand"], "lime": ["lime", "sand"], "granite": ["granite", "lime", "sand"], "cots": ["cots"]}
+static var region_cells := 0        # plot cells dealt by region (all tiles so far)
+static var region_fallbacks := 0    # ... of them stone plots with no model of their stone: the second finish instead
+static var _region_logged := 0
+
+static func _split_regional(buf: PackedFloat32Array, n: int, fams: PackedInt32Array, cell: float, tile_offset: Vector3,
+		tones: PackedStringArray, church: PackedStringArray, regions) -> Array:
+	var k := fams.size()
+	var by_fin: Array = [[], [], [], []]
+	for v in k:
+		(by_fin[clampi(fams[v], 0, 3)] as Array).append(v)
+	# church tags that have a model, in model order -> the models with that tag
+	var by_tag := {}
+	if church.size() == k:
+		for v in k:
+			if church[v] != "":
+				if not by_tag.has(church[v]):
+					by_tag[church[v]] = []
+				(by_tag[church[v]] as Array).append(v)
+	var tags: Array = by_tag.keys()
+	# stone models by their stone (voxel_tone), made once per call
+	var by_tone := {}
+	for v in by_fin[3]:
+		var t: String = tones[int(v)] if int(v) < tones.size() else ""
+		if t != "":
+			if not by_tone.has(t):
+				by_tone[t] = []
+			(by_tone[t] as Array).append(v)
+	var which := PackedInt32Array()
+	which.resize(n)
+	var memo := {}                  # plot cell -> model (one look per cell; the palette is fetched once per cell)
+	var falls := 0
+	var fell_stones := PackedStringArray()
+	for idx in n:
+		var cx := floori((buf[idx * 16 + 3] + tile_offset.x) / cell)
+		var cz := floori((buf[idx * 16 + 11] + tile_offset.z) / cell)
+		var key := Vector2i(cx, cz)
+		if memo.has(key):
+			which[idx] = memo[key]
+			continue
+		var px := (float(cx) + 0.5) * cell
+		var pz := (float(cz) + 0.5) * cell
+		var v := -1
+		if not tags.is_empty():
+			v = _church_pick(regions.region_at(px, pz), tags, by_tag, cx, cz)
+		if v < 0:
+			var pal: Dictionary = regions.house_palette(px, pz)
+			var pool: Array = []
+			if pal.is_empty():
+				# off the regions (no palette here): the area finish of before, any model of it
+				var af := area_finish(px, pz)
+				for g in FIN_FALLBACK[af.x if _hash01(cx, cz, 4) < FIN_SHARE else af.y]:
+					if not (by_fin[g] as Array).is_empty():
+						pool = by_fin[g]
+						break
+				v = int(pool[int(_hash01(cx, cz, 5) * pool.size()) % pool.size()])
+				memo[key] = v
+				which[idx] = v
+				continue
+			var f := clampi(int(pal.get("main", 0)), 0, 3)
+			var second := clampi(int(pal.get("second", f)), 0, 3)
+			var stone := str(pal.get("stone", ""))
+			if stone == "":
+				stone = regions.stone_at(px, pz)     # (a palette without one: the region's stone)
+			var outside := true
+			if pal.has("core_r"):
+				var dx := px - float(pal.get("x", 0.0))
+				var dz := pz - float(pal.get("z", 0.0))
+				var cr := float(pal["core_r"])
+				outside = dx * dx + dz * dz > cr * cr
+			if outside and _hash01(floori(px / GROUP_M), floori(pz / GROUP_M), 31) < 1.0 - float(pal.get("share", FIN_SHARE)):
+				f = second
+			if f == 3:
+				pool = _stone_pool(stone, by_tone, by_fin[0])
+				if pool.is_empty():
+					falls += 1
+					if fell_stones.size() < 4 and not fell_stones.has(stone):
+						fell_stones.append(stone)
+					f = second
+			if pool.is_empty():
+				for g in FIN_FALLBACK[f]:
+					if g != 3 and not (by_fin[g] as Array).is_empty():
+						pool = by_fin[g]
+						break
+			if pool.is_empty():
+				# (a type with stone models only: its own stone, else any of them)
+				pool = _stone_pool(stone, by_tone, by_fin[0])
+				if pool.is_empty():
+					pool = by_fin[3]
+			v = int(pool[int(_hash01(cx, cz, 5) * pool.size()) % pool.size()])
+		memo[key] = v
+		which[idx] = v
+	region_cells += memo.size()
+	region_fallbacks += falls
+	if falls > 0 and _region_logged < 8:
+		_region_logged += 1
+		print("Regional houses: %d of %d plot cells near (%.0f, %.0f) are stone with no model of their stone (%s): second finish (%d of %d cells so far)"
+			% [falls, memo.size(), tile_offset.x, tile_offset.z, ", ".join(fell_stones), region_fallbacks, region_cells])
+	var parts: Array = []
+	for v in k:
+		var p := PackedFloat32Array()
+		for idx in n:
+			if which[idx] == v:
+				p.append_array(buf.slice(idx * 16, idx * 16 + 16))
+		parts.append(p)
+	return parts
+
+## The models of a stone finish that show `stone` or the nearest stand-in for it ([] if none: the caller takes the
+## second finish). Red sandstone has no stone model: the red brick ones stand in (S6).
+static func _stone_pool(stone: String, by_tone: Dictionary, red_models: Array) -> Array:
+	if stone == "redsand":
+		return red_models
+	for t in STONE_STAND_INS.get(stone, [stone]):
+		if by_tone.has(t):
+			return by_tone[t]
+	return _NO_MODELS
+
+const _NO_MODELS := []
+
+## A church by its region's church weights (region "church": {dark, honey, flint, brick}) over the tags that have a
+## model; -1 when the region has no weight for any of them.
+static func _church_pick(rec: Dictionary, tags: Array, by_tag: Dictionary, cx: int, cz: int) -> int:
+	var cw = rec.get("church")
+	if typeof(cw) != TYPE_DICTIONARY:
+		return -1
+	var tot := 0.0
+	for t in tags:
+		tot += maxf(float((cw as Dictionary).get(t, 0.0)), 0.0)
+	if tot <= 0.0:
+		return -1
+	var r := _hash01(cx, cz, 41) * tot
+	var acc := 0.0
+	var pool: Array = []
+	for t in tags:
+		var w := maxf(float((cw as Dictionary).get(t, 0.0)), 0.0)
+		if w <= 0.0:
+			continue
+		pool = by_tag[t]
+		acc += w
+		if r < acc:
+			break
+	return int(pool[int(_hash01(cx, cz, 5) * pool.size()) % pool.size()])
 
 ## Deal instances round-robin into k buffers (one per model variant).
 static func _split(buf: PackedFloat32Array, n: int, k: int) -> Array:

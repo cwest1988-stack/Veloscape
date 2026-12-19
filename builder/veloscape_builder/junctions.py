@@ -1666,7 +1666,12 @@ def procedural_arms(route, plan, raw_height, water=None, bridges=(), seed=0, log
             # Crossroads, or a staggered junction a few lengths along.
             off = 0.0 if rng.random() < 0.5 else rng.uniform(18.0, 35.0) * (1 if rng.random() < 0.5 else -1)
             try_add(s + off, -side, "road", 35.0 if town else 60.0)
-        moor = route.y[i] > plan.upland_m
+        # British worlds use the plan's moor (the region's moor line, V-011); other worlds keep the plain
+        # height test, which plan.moor's hysteresis and minimum length would change.
+        if getattr(plan, "regions", None) is not None:
+            moor = bool(plan.moor[i])
+        else:
+            moor = bool(route.y[i] > plan.upland_m)
         s += rng.uniform(110.0, 320.0) if town else rng.uniform(450.0, 1800.0) * (1.8 if moor else 1.0)
     # Farm tracks into the fields and forestry tracks into the woods.
     for si, side in enumerate((-1, 1)):

@@ -459,15 +459,62 @@ func _pick_moor(rng: RandomNumberGenerator, e: float, d: float) -> String:
 ## 0 = golden wheat, 1 = oilseed rape, 2 = sunflowers, 3 = ploughed soil + sprouts, 4 = grass with bales,
 ## 5 = a Christmas tree farm (hd_forestry.gd plants it; here it is a grass field).
 ## 6 = no farm field there (mark_farmland below; needs the world `w` whose road distance d is).
+## British worlds (w.regions, V-011) follow the builder's fields instead of the hash: _field_regional.
 static func field_variant(d: float, sd: float, w: WorldData = null) -> int:
 	if w != null and w.nofarm_n > 0:
 		var nf = w.nofarm.get(-1 if sd < 0.0 else 1)
 		if nf != null and (nf as PackedByteArray)[clampi(roundi(d / NOFARM_STEP), 0, w.nofarm_n - 1)] == 1:
 			return 6
+	if w != null and w.regions != null:
+		return _field_regional(d, sd, w)
 	var parcel := int(floor(d / 180.0))
 	if xmas_parcel(parcel, sd):
 		return 5
 	return int(abs(parcel * 73856093 ^ (19349663 if sd > 0.0 else 83492791))) % 5
+
+## British regions (V-011, docs/british_regions.md S6): the roadside field as the builder planned it. Sheep and cattle
+## fields (roadside "pasture_left" / "pasture_right", WorldRegions.pasture_at) are grass (4). A field with no stock (or a
+## world without stock runs) is grass too above the region's arable_max or where it keeps almost no arable land
+## (stock_arable < 0.15: the dales, the Lakes), else wheat (0), rape (1) or ploughed soil (3) by its arable_mix. Never
+## sunflowers (2): Britain grows none along its lanes. Christmas trees (5) only on arable parcels below the tree limit,
+## decided for the whole parcel at its middle, as hd_forestry.gd plants the whole parcel. The parcel (180 m, as before)
+## gives the crop and the height and region that decide it; the stock runs give the field edges within it. Pure reads:
+## journey sections call it from a worker thread.
+const STOCK_ARABLE_MIN := 0.15
+const ARABLE_MIX := {"wheat": 0.5, "rape": 0.15, "ploughed": 0.35}   # a region without "arable_mix"
+
+static func _field_regional(d: float, sd: float, w: WorldData) -> int:
+	var parcel := int(floor(d / 180.0))
+	var mid := minf((float(parcel) + 0.5) * 180.0, w.length)
+	var i := clampi(int(mid / w.spacing), 0, maxi(w.route_n - 1, 0))
+	var rec: Dictionary = {}
+	if w.route_n > 0:
+		rec = w.regions.region_at(w.route[i * WorldData.ROUTE_STRIDE], w.route[i * WorldData.ROUTE_STRIDE + 2])
+	var h := w.elevation_at(mid) if w.route_n > 1 else 0.0
+	var mid_stock: int = w.regions.pasture_at(mid, sd)
+	if xmas_parcel(parcel, sd) and mid_stock <= 0 and h < float(rec.get("tree_limit", 1.0e9)):
+		return 5
+	var stock: int = w.regions.pasture_at(d, sd)
+	if stock > 0:
+		return 4
+	var hv := absi(parcel * 73856093 ^ (19349663 if sd > 0.0 else 83492791))
+	if rec.is_empty():
+		# (a parcel off the regions: the hash of before, its sunflowers ploughed)
+		var v := hv % 5
+		return 3 if v == 2 else v
+	if h > float(rec.get("arable_max", 1.0e9)) or float(rec.get("stock_arable", 1.0)) < STOCK_ARABLE_MIN:
+		return 4
+	var mix = rec.get("arable_mix")
+	if typeof(mix) != TYPE_DICTIONARY:
+		mix = ARABLE_MIX
+	var wh := maxf(float((mix as Dictionary).get("wheat", 0.0)), 0.0)
+	var ra := maxf(float((mix as Dictionary).get("rape", 0.0)), 0.0)
+	var pl := maxf(float((mix as Dictionary).get("ploughed", 0.0)), 0.0)
+	var tot := wh + ra + pl
+	if tot <= 0.0:
+		return 4
+	var u := float(hv % 10007) / 10007.0 * tot
+	return 0 if u < wh else (1 if u < wh + ra else 3)
 
 ## Christmas tree farms (owner, 5 Dec 2026; hd_forestry.gd): in about XMAS_SHARE % of the 8-parcel (1.44 km) blocks of
 ## road on each side, one parcel or two neighbouring ones (callers check the zone: rural, no pavement).

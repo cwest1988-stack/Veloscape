@@ -15,7 +15,9 @@ extends Node
 ##   never on a road or in a junction box; within FOOT_NEAR of the rider.
 ## apply() also gives MeshLib's "wall" material (furniture.gd: stone bridges, side-road bridges, cattle-grid wing
 ## walls) and the stone gateposts the same stone. Pixel art: tools/make_wall_pixel_art.py ->
-## assets/textures_hd2d/country (wall_*, wfoot_*). Switches: --no-hd-walls (the old wall), --wall-stone=lime|cots|grit (default lime).
+## assets/textures_hd2d/country (wall_*, wfoot_*). Switches: --no-hd-walls (the old wall), --wall-stone=<family> (any
+## family in wall.json; default lime). British worlds (V-011, world.regions) build each cell's walls, its gate pillars,
+## bridges and cattle-grid walls in the local stone (family_at); --wall-stone still puts one stone everywhere.
 ## Fork-only file. Scatter._add_type hands "wall" pieces here (add); a node of this script (a child of the
 ## Scatter, made by add) finishes the jobs.
 
@@ -75,6 +77,16 @@ static var watch := {}        # tile node id -> {node, ends, hide, until}: build
 
 static var enabled := true
 static var family := "lime"
+## British regions (V-011, docs/british_regions.md S6): each village has one stone, and its field walls, gate pillars,
+## bridges and cattle-grid walls are built of it. apply() makes a set for every stone family with pixel art in
+## wall.json; family_at() picks one by place (world.regions). `family` stays the stone of worlds without regions
+## (MeshLib's "wall" material and "gatepost" are its); --wall-stone=<fam> (`forced`) puts every wall in that stone.
+static var forced := ""
+static var sets := {}         # family -> {body, cope, proj, cope_mesh, pillar_mesh, rubble_mesh}
+static var _pillar_set := {}  # every family's gateway pillar mesh -> true (_square)
+# Building stones without wall art of their own, and the family that stands in for them (when wall.json has no art
+# for the stone itself).
+const STONE_ART := {"sand": "lime", "slate": "grit", "granite": "lime", "redsand": "cots", "whin": "grit"}
 static var _ok := false
 static var mats := {}         # "body", "cope", "proj", "foot"
 static var cope_meshes: Array = []   # [the unit block] (uprights and caps)
@@ -89,7 +101,22 @@ var jobs: Array = []          # [Job, tile node, cell, scatter]
 
 static func configure(on: bool, fam: String) -> void:
 	enabled = on
-	family = fam if fam in ["lime", "cots", "grit"] else "lime"
+	# any family wall.json lists (tools/make_wall_pixel_art.py FAMILIES), and the first three always
+	var known := ["lime", "cots", "grit"]
+	var mpath := Settings.assets_dir().path_join("textures_hd2d/country/wall.json")
+	if FileAccess.file_exists(mpath):
+		var meta = JSON.parse_string(FileAccess.get_file_as_string(mpath))
+		if typeof(meta) == TYPE_DICTIONARY and typeof((meta as Dictionary).get("families")) == TYPE_DICTIONARY:
+			for k in meta["families"]:
+				if not (str(k) in known):
+					known.append(str(k))
+	family = fam if fam in known else "lime"
+	# (main.gd passes "lime" when no --wall-stone was given, so whether one was is read here: a chosen stone is used
+	# everywhere, British regions or not)
+	forced = ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--wall-stone="):
+			forced = family
 
 static func extras(gates: bool, breaks: bool) -> void:
 	gates_on = gates
@@ -123,74 +150,34 @@ static func apply(lib: MeshLib) -> void:
 	if typeof(meta) != TYPE_DICTIONARY or not (meta as Dictionary).has("uprights"):
 		print("HD walls: no pixel art in %s (tools/make_wall_pixel_art.py): the old wall" % dir)
 		return
-	var sets := {"face": [], "end": [], "strip": []}
-	for k in [["face", "wall_face_%s_v%d.png", int(meta.get("n_face", 4))], ["end", "wall_end_%s_v%d.png", int(meta.get("n_end", 2))],
-			["strip", "wall_cope_%s_v%d.png", 4]]:
-		for v in int(k[2]):
-			var im := _img(dir.path_join(str(k[1]) % [family, v]), true)
-			if im == null:
-				print("HD walls: no pixel art in %s (tools/make_wall_pixel_art.py): the old wall" % dir)
-				return
-			(sets[k[0]] as Array).append(im)
-	var arrs := {}
-	for k in sets:
-		var imgs: Array[Image] = []
-		imgs.assign(sets[k])
-		var ta := Texture2DArray.new()
-		ta.create_from_images(imgs)
-		arrs[k] = ta
-	var capi := _img(dir.path_join("wall_caps_%s.png" % family), true)
-	var ctopi := _img(dir.path_join("wall_ctop_%s.png" % family), true)
-	if capi == null or ctopi == null:
+	var art := _family_art(dir, meta, family)
+	if art.is_empty():
 		print("HD walls: no pixel art in %s (tools/make_wall_pixel_art.py): the old wall" % dir)
 		return
 	uprights = meta["uprights"]
 	caps = meta["caps"]
-	var pal: Array = meta["families"][family]["palette"]
-	var body := ShaderMaterial.new()
-	body.shader = DrystoneShader
-	body.set_shader_parameter("face_tex", arrs["face"])
-	body.set_shader_parameter("end_tex", arrs["end"])
-	body.set_shader_parameter("strip_tex", arrs["strip"])
-	body.set_shader_parameter("caps_tex", ImageTexture.create_from_image(capi))
-	body.set_shader_parameter("ctop_tex", ImageTexture.create_from_image(ctopi))
-	body.set_shader_parameter("n_face", float((sets["face"] as Array).size()))
-	body.set_shader_parameter("face_size", Vector2((sets["face"][0] as Image).get_width(), (sets["face"][0] as Image).get_height()))
-	body.set_shader_parameter("end_size", Vector2((sets["end"][0] as Image).get_width(), (sets["end"][0] as Image).get_height()))
-	body.set_shader_parameter("pack_col", Color.html(str(pal[0])))
-	body.set_shader_parameter("top_col", Color.html(str(pal[1])))
-	body.set_shader_parameter("ppm", PPM)
-	body.set_shader_parameter("band_h", BAND_H)
-	body.set_shader_parameter("pack_h", PACK_H)
-	body.set_shader_parameter("debug_parts", OS.get_cmdline_user_args().has("--wall-debug"))
-	var cope: ShaderMaterial = body.duplicate()
-	cope.set_shader_parameter("mode", 1)
-	var proj: ShaderMaterial = body.duplicate()
-	proj.set_shader_parameter("mode", 2)
+	var cope: ShaderMaterial = art["cope"]
+	var proj: ShaderMaterial = art["proj"]
 	var foot := ShaderMaterial.new()
 	foot.shader = FootShader
 	var fi := _img(dir.path_join("wfoot_atlas.png"), false)
 	foot.set_shader_parameter("atlas", ImageTexture.create_from_image(fi) if fi != null else null)
 	foot.set_shader_parameter("foot_near", FOOT_NEAR)
-	mats = {"body": body, "cope": cope, "proj": proj, "foot": foot}
+	mats = {"body": art["body"], "cope": cope, "proj": proj, "foot": foot}
 	var fj = JSON.parse_string(FileAccess.get_file_as_string(dir.path_join("wfoot.json")))
 	foot_cells = (fj as Dictionary)["cells"] if typeof(fj) == TYPE_DICTIONARY else {}
-	cope_meshes = [_block_mesh(cope)]
+	cope_meshes = [art["cope_mesh"]]
 	foot_mesh = _foot_quad(foot)
 	# MeshLib's wall stone (furniture.gd's bridges, side-road bridges and cattle-grid wing walls read it) and the
 	# stone gateposts at wall gateways get the same pixel stone.
 	lib.materials["wall_old"] = lib.materials["wall"]
 	lib.materials["wall"] = proj
-	lib.near["gatepost"] = _pier_mesh(proj)
+	lib.near["gatepost"] = art["pier_mesh"]
+	var wim: Image = null
 	if gates_on or breaks_on:
-		var pim := _img(dir.path_join("gate_pillar_%s.png" % family), false)
-		var wim := _img(dir.path_join("gate_wood.png"), false)
-		if pim != null and wim != null:
-			var gp := ShaderMaterial.new()
-			gp.shader = GateShader
-			gp.set_shader_parameter("pillar_tex", ImageTexture.create_from_image(pim))
-			gp.set_shader_parameter("wood_tex", ImageTexture.create_from_image(wim))
-			gp.set_shader_parameter("mode", 0)
+		wim = _img(dir.path_join("gate_wood.png"), false)
+		var gp := _pillar_mat(dir, family, wim)
+		if gp != null:
 			var gg: ShaderMaterial = gp.duplicate()
 			gg.set_shader_parameter("mode", 1)
 			var gr: ShaderMaterial = gp.duplicate()
@@ -213,6 +200,134 @@ static func apply(lib: MeshLib) -> void:
 		print("HD walls: collapsed sections about 1 piece in %d (--no-wall-breaks turns them off)" % int(BREAK_EVERY))
 	_ok = true
 	print("HD walls: drystone '%s' at %d texels/m: wall runs (voxel-relief body, upright coping, end caps, foot plants), gateposts, and via MeshLib's wall material furniture bridges, side-road bridges and cattle-grid walls" % [family, int(PPM)])
+	_other_families(dir, meta, lib, wim)
+
+## One stone family's wall art (wall_face / wall_end / wall_cope _<fam>_v*, wall_caps / wall_ctop _<fam>, the palette
+## in wall.json): the body, coping and projected (bridges) materials, the coping block and the plain pier; {} when any
+## of it is missing.
+static func _family_art(dir: String, meta: Dictionary, fam: String) -> Dictionary:
+	var fams = meta.get("families")
+	if typeof(fams) != TYPE_DICTIONARY or not (fams as Dictionary).has(fam):
+		return {}
+	var imgs_of := {"face": [], "end": [], "strip": []}
+	for k in [["face", "wall_face_%s_v%d.png", int(meta.get("n_face", 4))], ["end", "wall_end_%s_v%d.png", int(meta.get("n_end", 2))],
+			["strip", "wall_cope_%s_v%d.png", 4]]:
+		for v in int(k[2]):
+			var im := _img(dir.path_join(str(k[1]) % [fam, v]), true)
+			if im == null:
+				return {}
+			(imgs_of[k[0]] as Array).append(im)
+	var arrs := {}
+	for k in imgs_of:
+		var imgs: Array[Image] = []
+		imgs.assign(imgs_of[k])
+		var ta := Texture2DArray.new()
+		ta.create_from_images(imgs)
+		arrs[k] = ta
+	var capi := _img(dir.path_join("wall_caps_%s.png" % fam), true)
+	var ctopi := _img(dir.path_join("wall_ctop_%s.png" % fam), true)
+	if capi == null or ctopi == null:
+		return {}
+	var pal: Array = fams[fam]["palette"]
+	var body := ShaderMaterial.new()
+	body.shader = DrystoneShader
+	body.set_shader_parameter("face_tex", arrs["face"])
+	body.set_shader_parameter("end_tex", arrs["end"])
+	body.set_shader_parameter("strip_tex", arrs["strip"])
+	body.set_shader_parameter("caps_tex", ImageTexture.create_from_image(capi))
+	body.set_shader_parameter("ctop_tex", ImageTexture.create_from_image(ctopi))
+	body.set_shader_parameter("n_face", float((imgs_of["face"] as Array).size()))
+	body.set_shader_parameter("face_size", Vector2((imgs_of["face"][0] as Image).get_width(), (imgs_of["face"][0] as Image).get_height()))
+	body.set_shader_parameter("end_size", Vector2((imgs_of["end"][0] as Image).get_width(), (imgs_of["end"][0] as Image).get_height()))
+	body.set_shader_parameter("pack_col", Color.html(str(pal[0])))
+	body.set_shader_parameter("top_col", Color.html(str(pal[1])))
+	body.set_shader_parameter("ppm", PPM)
+	body.set_shader_parameter("band_h", BAND_H)
+	body.set_shader_parameter("pack_h", PACK_H)
+	body.set_shader_parameter("debug_parts", OS.get_cmdline_user_args().has("--wall-debug"))
+	var cope: ShaderMaterial = body.duplicate()
+	cope.set_shader_parameter("mode", 1)
+	var proj: ShaderMaterial = body.duplicate()
+	proj.set_shader_parameter("mode", 2)
+	return {"body": body, "cope": cope, "proj": proj, "cope_mesh": _block_mesh(cope), "pier_mesh": _pier_mesh(proj)}
+
+## The gateway material of a family (its gate_pillar_<fam>.png, the shared gate_wood.png), null without both.
+static func _pillar_mat(dir: String, fam: String, wim: Image) -> ShaderMaterial:
+	var pim := _img(dir.path_join("gate_pillar_%s.png" % fam), false)
+	if pim == null or wim == null:
+		return null
+	var gp := ShaderMaterial.new()
+	gp.shader = GateShader
+	gp.set_shader_parameter("pillar_tex", ImageTexture.create_from_image(pim))
+	gp.set_shader_parameter("wood_tex", ImageTexture.create_from_image(wim))
+	gp.set_shader_parameter("mode", 0)
+	return gp
+
+## British regions (V-011): a set for every other stone family with complete art in wall.json (sand, slate, granite,
+## redsand and whin once tools/make_wall_pixel_art.py has made them): its own body, coping, bridge material, gateway
+## pillar and rubble (the oak gate is the same everywhere). The configured family's set is the very objects above,
+## so worlds without regions draw exactly what they did.
+static func _other_families(dir: String, meta: Dictionary, lib: MeshLib, wim: Image) -> void:
+	sets = {family: {"body": mats["body"], "cope": mats["cope"], "proj": mats["proj"], "cope_mesh": cope_meshes[0],
+		"pillar_mesh": lib.near["gatepost"], "rubble_mesh": rubble_mesh}}
+	_pillar_set = {}
+	if pillar_mesh != null:
+		_pillar_set[pillar_mesh] = true
+	var names: Array = (meta["families"] as Dictionary).keys()
+	names.sort()
+	var made := PackedStringArray([family])
+	var t0 := Time.get_ticks_msec()
+	for fv in names:
+		var fam := str(fv)
+		if sets.has(fam):
+			continue
+		var art := _family_art(dir, meta, fam)
+		if art.is_empty():
+			continue
+		var pil: Mesh = art["pier_mesh"]
+		var rub: Mesh = rubble_mesh
+		if gates_on or breaks_on:
+			var gp := _pillar_mat(dir, fam, wim)
+			if gp != null:
+				var gr: ShaderMaterial = gp.duplicate()
+				gr.set_shader_parameter("mode", 2)
+				rub = _block_mesh(gr)
+				if gates_on:
+					pil = _pillar_mesh(gp)
+			elif gates_on:
+				pil = pillar_mesh       # (no pillar art for this stone: the configured stone's pillars)
+		if gates_on and pil != null:
+			_pillar_set[pil] = true
+		sets[fam] = {"body": art["body"], "cope": art["cope"], "proj": art["proj"], "cope_mesh": art["cope_mesh"],
+			"pillar_mesh": pil, "rubble_mesh": rub}
+		made.append(fam)
+	print("HD walls: stone families with art: %s (%d ms); British regions take each village's stone, other worlds '%s'%s"
+		% [", ".join(made), Time.get_ticks_msec() - t0, family, " (--wall-stone: everywhere)" if forced != "" else ""])
+
+## The wall family at (x, z) (route coordinates): --wall-stone if given; else the stone of the village / region there
+## (world.regions), or the family standing in for it (STONE_ART) when the stone has no art of its own; else, and in
+## every world without regions, the configured family. A pure lookup (journey sections call it from a worker thread).
+static func family_at(world: WorldData, x: float, z: float) -> String:
+	if forced != "" or world == null or world.regions == null:
+		return family
+	var st := str(world.regions.stone_at(x, z))
+	if sets.has(st):
+		return st
+	var alt := str(STONE_ART.get(st, ""))
+	return alt if sets.has(alt) else family
+
+## The bridge / cattle-grid wall material (the projected wall stone) at (x, z); null when the HD walls are off.
+static func proj_for(world: WorldData, x: float, z: float) -> Material:
+	if not active():
+		return null
+	return (sets.get(family_at(world, x, z), {}) as Dictionary).get("proj", mats.get("proj"))
+
+## The builder "gatepost" mesh (a gateway pillar, or the plain pier with --no-wall-gates) in the stone at (x, z); null
+## when the HD walls are off.
+static func pillar_for(world: WorldData, x: float, z: float) -> Mesh:
+	if not active():
+		return null
+	return (sets.get(family_at(world, x, z), {}) as Dictionary).get("pillar_mesh")
 
 ## Scatter._add_type: a cell's wall pieces (tile-local, MultiMesh row layout + colour). Built on a worker thread.
 static func add(sc: Node, node: Node3D, cell: Dictionary, buf: PackedFloat32Array, n: int) -> void:
@@ -225,6 +340,8 @@ static func add(sc: Node, node: Node3D, cell: Dictionary, buf: PackedFloat32Arra
 		var cn := maxf(COPE_MIN, COPE_NEAR * lod)
 		for k in ["body", "cope", "proj"]:
 			(mats[k] as ShaderMaterial).set_shader_parameter("cope_near", cn)
+			for fam in sets:           # (every stone family's: British regions)
+				((sets[fam] as Dictionary)[k] as ShaderMaterial).set_shader_parameter("cope_near", cn)
 		(mats["foot"] as ShaderMaterial).set_shader_parameter("foot_near", maxf(50.0, FOOT_NEAR * minf(lod, 1.0)))
 	var w: WorldData = sc.world
 	w.on_road(0.0, 0.0)          # (builds its lookup grid here, never on the worker)
@@ -244,6 +361,15 @@ static func add(sc: Node, node: Node3D, cell: Dictionary, buf: PackedFloat32Arra
 	job.sub = ts * 0.5
 	job.gates_on = gates_on and gate_mesh != null
 	job.breaks_on = breaks_on
+	job.family = family
+	if w.regions != null and n > 0:
+		# British regions: the cell's walls in the stone of the village / region round their middle
+		var mx := 0.0
+		var mz := 0.0
+		for i in n:
+			mx += buf[i * 16 + 3]
+			mz += buf[i * 16 + 11]
+		job.family = family_at(w, node.position.x + mx / n, node.position.z + mz / n)
 	if job.heights.size() != job.hn * job.hn:
 		job.heights = PackedFloat32Array()
 	job.task = WorkerThreadPool.add_task(job.run, false, "hd walls %s" % ij)
@@ -291,7 +417,7 @@ static func _square() -> void:
 			if mmi == null or mmi.has_meta("hdw") or mmi.multimesh == null:
 				continue
 			var mm := mmi.multimesh
-			var is_post := mm.mesh == pillar_mesh
+			var is_post := _pillar_set.has(mm.mesh)    # (any stone family's pillar: British regions)
 			var is_gate := old_gate_mesh != null and mm.mesh == old_gate_mesh
 			if not is_post and not is_gate:
 				continue
@@ -334,8 +460,13 @@ func _exit_tree() -> void:
 
 func _finish(job: Job, node: Node3D, cell: Dictionary, sc: Node) -> void:
 	var lod := Settings.lod_for("prop", sc.preset)
+	# British regions: the set of the job's stone family ({}: the configured family, the objects used before regions)
+	var fs: Dictionary = sets.get(job.family, {}) if job.family != family else {}
+	var cope_mesh: Mesh = cope_meshes[0] if fs.is_empty() else fs["cope_mesh"]
+	var pil_mesh: Mesh = pillar_mesh if fs.is_empty() else fs["pillar_mesh"]
+	var rub_mesh: Mesh = rubble_mesh if fs.is_empty() else fs["rubble_mesh"]
 	if job.body != null:
-		job.body.surface_set_material(0, mats["body"])
+		job.body.surface_set_material(0, mats["body"] if fs.is_empty() else fs["body"])
 		var mi := MeshInstance3D.new()
 		mi.mesh = job.body
 		mi.visible = false
@@ -349,7 +480,7 @@ func _finish(job: Job, node: Node3D, cell: Dictionary, sc: Node) -> void:
 			var b: PackedFloat32Array = per[v]
 			if b.is_empty():
 				continue
-			var mmi := _mmi(node, cope_meshes[v], b, b.size() / 16, false, true)
+			var mmi := _mmi(node, cope_meshes[v] if fs.is_empty() else cope_mesh, b, b.size() / 16, false, true)
 			mmi.visibility_range_end = cr
 			(cell["props"] as Array).append(mmi)
 	var fr := FOOT_NEAR + CHUNK * 0.75
@@ -361,7 +492,7 @@ func _finish(job: Job, node: Node3D, cell: Dictionary, sc: Node) -> void:
 		fm.visibility_range_end = fr
 		(cell["props"] as Array).append(fm)
 	# gateways (pillars squared to the wall, squat gates) and collapse rubble made here
-	for k in [["pillars", pillar_mesh, 450.0], ["gates", gate_mesh, 450.0]]:
+	for k in [["pillars", pil_mesh, 450.0], ["gates", gate_mesh, 450.0]]:
 		var gb: PackedFloat32Array = job.get(k[0])
 		if gb.is_empty() or k[1] == null:
 			continue
@@ -369,12 +500,12 @@ func _finish(job: Job, node: Node3D, cell: Dictionary, sc: Node) -> void:
 		gm.visibility_range_end = float(k[2])
 		gm.set_meta("hdw", true)
 		(cell["props"] as Array).append(gm)
-	if rubble_mesh != null:
+	if rub_mesh != null:
 		for ck in job.rubble:
 			var rb: PackedFloat32Array = job.rubble[ck]
 			if rb.is_empty():
 				continue
-			var rm := _mmi(node, rubble_mesh, rb, rb.size() / 16, false, true)
+			var rm := _mmi(node, rub_mesh, rb, rb.size() / 16, false, true)
 			rm.visibility_range_end = cr
 			rm.set_meta("hdw", true)
 			(cell["props"] as Array).append(rm)
@@ -412,11 +543,18 @@ static func bridge_copings(world: WorldData, parent: Node3D) -> void:
 		return
 	var bufs: Array = [PackedFloat32Array()]
 	var count := 0
+	var by_fam := {}       # British regions: each bridge's stones in its own stone family (else all the configured one)
 	for b in world.bridges:
 		if not world.owns_s(float(b.get("s", 0.0))):
 			continue
 		var s0 := float(b["s0"])
 		var s1 := float(b["s1"])
+		var fam := family
+		if world.regions != null:
+			var bp: Vector3 = world.pose_at(float(b.get("s", (s0 + s1) * 0.5)))["pos"]
+			fam = family_at(world, bp.x, bp.z)
+		bufs[0] = by_fam.get(fam, PackedFloat32Array())
+		by_fam.erase(fam)      # (one owner of the packed array while it grows: no copy per append)
 		for side: float in [-1.0, 1.0]:
 			var sv := (hash(Vector3i(roundi(s0 * 10.0), roundi(s1 * 10.0), int(side))) & 0xFFFF) % uprights.size()
 			var list: Array = uprights[sv]
@@ -446,10 +584,13 @@ static func bridge_copings(world: WorldData, parent: Node3D) -> void:
 					bufs[0] = arr
 					count += 1
 				t += 1
-	for v in 1:
-		var arr: PackedFloat32Array = bufs[v]
+		by_fam[fam] = bufs[0]
+		bufs[0] = PackedFloat32Array()
+	for fam in by_fam:
+		var arr: PackedFloat32Array = by_fam[fam]
 		if not arr.is_empty():
-			var mmi := _mmi(parent, cope_meshes[v], arr, arr.size() / 16, false, true)
+			var cm: Mesh = cope_meshes[0] if fam == family else (sets[fam] as Dictionary)["cope_mesh"]
+			var mmi := _mmi(parent, cm, arr, arr.size() / 16, false, true)
 			mmi.visible = true
 	print("HD walls: %d coping stones on %d bridges' parapets" % [count, world.bridges.size()])
 
@@ -682,6 +823,7 @@ class Job:
 	var ends: Array = []                # open wall ends [position, outward direction] (tile-local)
 	var hide: Array = []                # builder posts / gate hinges at gateways drawn here
 	var log_lines: Array = []
+	var family := ""                    # the stone family it is drawn in (_finish: British regions)
 
 	# noise, deterministic in world x / z (so neighbouring cells agree)
 	static func _h2(x: int, z: int, s: int) -> float:

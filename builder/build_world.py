@@ -29,8 +29,12 @@ def main():
     ap.add_argument("--scatter-reach", type=float, default=220,
                     help="metres either side of the route with trees, bushes, walls and buildings")
     ap.add_argument("--road-width", type=float, default=6.0, help="default road width (m) when OSM has no match")
-    ap.add_argument("--upland", type=float, default=300.0,
-                    help="altitude (m above sea level) where open roadside turns to heather moorland")
+    ap.add_argument("--upland", type=float, default=None,
+                    help="altitude (m above sea level) where open roadside turns to moorland (default: the region's "
+                    "moor line in Britain, 300 m elsewhere)")
+    ap.add_argument("--region", default=None,
+                    help="build as this British region everywhere (an id in the region table, e.g. east_anglia; "
+                    "default: the VELOSCAPE_REGION environment variable); 'none' builds without the regions")
     ap.add_argument("--no-satellite", action="store_true", help="skip the satellite image for the minimap")
     ap.add_argument("--climb", help="build one of the UK top-100 climbs by id (climbs/uk_top100.json): a "
                     "generated lead-in, then the climb, ending at the summit")
@@ -58,7 +62,7 @@ def main():
     try:
         out = build_world(a.gpx, os.path.abspath(a.out), offline=a.offline, dem_zoom=a.dem_zoom,
                           corridor=a.corridor, margin=a.margin, road_half_width=a.road_width / 2, name=a.name,
-                          upland_m=a.upland, scatter_reach=a.scatter_reach, climb=climb)
+                          upland_m=a.upland, scatter_reach=a.scatter_reach, climb=climb, region=a.region)
     except Exception as e:  # noqa: BLE001
         traceback.print_exc()
         print(f"ERROR {e}", flush=True)
