@@ -20,7 +20,8 @@ const PAD := 0.6
 ## Clearance kept between a building and the drawn water edge, by kind: the flat strip that V-014's bank walls will have
 ## behind them (the towpath on a canal, the bank top on a river or stream; 0.5 m round lakes, for channel-like ones). The
 ## builder keeps the same numbers (builder/veloscape_builder/water_clear.py; its test checks they match).
-const CLEAR_CANAL := 2.5
+## (V-014) canal 3.6: its coping, towpath and grass verge (water_banks.gd KINDS sout)
+const CLEAR_CANAL := 3.6
 const CLEAR_RIVER := 1.5
 const CLEAR_STREAM := 1.0
 const CLEAR_LAKE := 0.5

@@ -47,8 +47,12 @@ var _jobs: Array = []     # [ij, node, k, tname, buf, n], or [ij, node, -1, "", 
 # (water_context; made in setup and read-only after, the reads run on worker threads); then what was left out so far.
 const WaterMap := preload("res://scripts/water_map.gd")
 const VoxelHouses := preload("res://scripts/voxel_houses.gd")
+const WaterBanks := preload("res://scripts/water_banks.gd")
 var _water_ctx := {}
 var _water_dropped := {}
+# (V-014) The reshaped banks (water_banks.gd): what stands on them is left out or stood on the new ground as each tile is
+# read (_on_banks). _bank_ctx: bank_context, made in setup, read-only after.
+var _bank_ctx := {}
 var _water_tiles := 0
 var _water_logged := false
 
@@ -60,6 +64,7 @@ func setup(w: WorldData, l: MeshLib, p: Dictionary) -> void:
 	var b = JSON.parse_string(txt) if txt != "" else null
 	complex_buildings = b if typeof(b) == TYPE_DICTIONARY else {}
 	_water_ctx = water_context(world, lib)
+	_bank_ctx = bank_context(world)
 	_water_dropped = {}
 	_water_tiles = 0
 	_water_logged = false
@@ -344,13 +349,13 @@ func _load_tile(ij: Vector2i, ahead := false) -> void:
 	tiles[ij] = {"node": node, "cells": cells, "ready": false}
 	var out := {}
 	_reads[ij] = {"task": WorkerThreadPool.add_task(_read_tile.bind(world.tile_path(ij, ".inst"), out, _water_ctx,
-		Vector2(node.position.x, node.position.z))), "out": out, "node": node}
+		Vector2(node.position.x, node.position.z), _bank_ctx)), "out": out, "node": node}
 
 ## Worker thread: read and unpack a tile's .inst file into out["types"] = [[name, per-cell buffers (4),
 ## per-cell counts (4), the whole buffer], ...]. Only file and packed-array work: no nodes.
 ## water: water_context (V-013; {} = keep everything), org: the tile's corner (x, z). What it leaves out of the water:
 ## out["water_dropped"] = type -> count.
-static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector2.ZERO) -> void:
+static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector2.ZERO, banks := {}) -> void:
 	var read: Array = []
 	if FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)
@@ -372,6 +377,10 @@ static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector
 		var dropped := {}
 		_drop_in_water(read, water, org, dropped)
 		out["water_dropped"] = dropped
+	if not banks.is_empty():
+		var gone := {}
+		_on_banks(read, banks, org, path, gone)
+		out["bank_dropped"] = gone
 	var types: Array = []
 	for r in read:
 		var cell_counts: Array = r[1]
@@ -579,6 +588,116 @@ static func _drop_in_water(types: Array, ctx: Dictionary, org: Vector2, dropped:
 		dropped[tname] = int(dropped.get(tname, 0)) + keep.count(0)
 		types[ti][1] = counts
 		types[ti][2] = out
+
+# --- V-014: what stands on the reshaped banks ----------------------------------------------------------------------
+## Types left out of a bank's grass strip (the water, coping and towpath lose everything): crags and rocks, hedges,
+## walls, fences, gates, stiles and buildings
+const BANK_GONE := ["crag", "rock", "wall", "wire_fence", "field_gate", "stile", "garden_wall", "garden_pier"]
+const BANK_GONE_PREFIX := ["hedge", "fence_", "gatepost", "house_"]
+
+## What _on_banks needs (setup): the plan, and the types that drape themselves over the edited heights (HD walls, the
+## pixel wire fence, continuous hedges) so are not moved. {} without banks.
+static func bank_context(w: WorldData) -> Dictionary:
+	if w.banks == null:
+		return {}
+	var drape := {}
+	if HdWalls.active():
+		drape["wall"] = true
+	if HdWire.active():
+		drape["wire_fence"] = true
+	if HedgeRows.available():
+		drape["hedge"] = true
+		drape["hedge_low"] = true
+	return {"banks": w.banks, "tile": w.tile_size, "drape": drape}
+
+## (V-014, spec 5.12) Instances on a tile the banks reshaped: on the water, coping or gravel towpath: left out; on a grass
+## strip: BANK_GONE types left out, the rest stood on the strip at the height they stood over the old ground; elsewhere
+## moved by the ground's change (bilinear), except crags and rocks where it changed by more than 0.3 m (left out) and
+## the draping types; a building whose footprint's corners change by more than 0.25 m between them is left out, else
+## moved by their mean. types as _drop_in_water; gone: type -> count, added to. Worker thread: reads the plan only.
+static func _on_banks(types: Array, ctx: Dictionary, org: Vector2, path: String, gone: Dictionary) -> void:
+	var banks = ctx["banks"]
+	var ts := float(ctx["tile"])
+	var ij := Vector2i(roundi(org.x / ts), roundi(org.y / ts))
+	if not banks.has_tile(ij):
+		return
+	var drape: Dictionary = ctx["drape"]
+	var n: int = banks.tile_n()
+	var res: float = banks.tile_res()
+	var delta: PackedFloat32Array = banks.delta_grid(ij)
+	var g_old := PackedFloat32Array()
+	for ti in types.size():
+		var tname: String = types[ti][0]
+		if int(types[ti][3]) != 16:
+			continue
+		var data: PackedFloat32Array = types[ti][2]
+		var cnt := data.size() / 16
+		var keep := PackedByteArray()
+		keep.resize(cnt)
+		keep.fill(1)
+		var removable := tname in BANK_GONE
+		for pre in BANK_GONE_PREFIX:
+			if tname.begins_with(pre):
+				removable = true
+		var rocky := tname == "crag" or tname == "rock"
+		var building := tname.begins_with("house_")
+		var moved := false
+		for i in cnt:
+			var o := i * 16
+			var lx := data[o + 3]
+			var lz := data[o + 11]
+			var zone: int = banks.zone_at(lx + org.x, lz + org.y)
+			if zone >= WaterBanks.Z_GRAVEL or (zone == WaterBanks.Z_GRASS and removable):
+				keep[i] = 0
+				continue
+			if zone == WaterBanks.Z_GRASS:
+				if g_old.is_empty():
+					g_old = WorldData.read_zf32(path.get_basename() + ".zf32")
+				if g_old.size() == n * n:
+					var top: float = banks.strip_top_at(lx + org.x, lz + org.y)
+					if not is_nan(top):
+						data[o + 7] = top + (data[o + 7] - WorldData._bilinear(g_old, n, n, lx / res, lz / res))
+						moved = true
+				continue
+			if drape.has(tname):
+				continue
+			var dy := WorldData._bilinear(delta, n, n, lx / res, lz / res)
+			if building:
+				var lo := dy
+				var hi := dy
+				for c in _footprint(data, o, Vector2.ZERO, null, 0.0):
+					var dc := WorldData._bilinear(delta, n, n, c.x / res, c.y / res)
+					lo = minf(lo, dc)
+					hi = maxf(hi, dc)
+				if hi - lo > 0.25:
+					keep[i] = 0
+					continue
+				dy = (lo + hi) * 0.5
+			elif rocky and absf(dy) > 0.3:
+				keep[i] = 0
+				continue
+			if absf(dy) > 0.0005:
+				data[o + 7] += dy
+				moved = true
+		if moved:
+			types[ti][2] = data
+		if keep.count(0) > 0:
+			var cell_counts: Array = types[ti][1]
+			var out := PackedFloat32Array()
+			var counts: Array = []
+			var i := 0
+			for k in 4:
+				var end := i + int(cell_counts[k])
+				var kept_n := 0
+				while i < end:
+					if keep[i] == 1:
+						out.append_array(data.slice(i * 16, (i + 1) * 16))
+						kept_n += 1
+					i += 1
+				counts.append(kept_n)
+			gone[tname] = int(gone.get(tname, 0)) + keep.count(0)
+			types[ti][1] = counts
+			types[ti][2] = out
 
 static func _in_any(p: Vector2, polys: Array) -> bool:
 	for g: PackedVector2Array in polys:

@@ -120,9 +120,9 @@ def test_plot_quad_holds_every_game_plot():
 
 def test_canal_river_stream_clearance():
     edge = 3.5 + wc.GAME_PAD                                   # the canal's drawn edge
-    assert W.quad_clear(box(100, edge + 2.6 + 3, 5, 3))        # 2.6 m past it: clear of the 2.5 m towpath
-    assert not W.quad_clear(box(100, edge + 2.4 + 3, 5, 3))    # 2.4 m: too near
-    assert W.quad_clear(box(100, edge + 2.4 + 3, 5, 3), clearance=False)
+    assert W.quad_clear(box(100, edge + 3.7 + 3, 5, 3))        # 3.7 m past it: clear of the 3.6 m towpath (V-014)
+    assert not W.quad_clear(box(100, edge + 3.5 + 3, 5, 3))    # 3.5 m: too near
+    assert W.quad_clear(box(100, edge + 3.5 + 3, 5, 3), clearance=False)
     assert not W.quad_clear(box(100, 0, 2, 2)) and not W.quad_clear(box(100, -edge - 1, 3, 3))
     assert not W.quad_clear(box(200, 0, 300, 50))              # round the whole canal
     assert not W.quad_clear(box(-3, 0, 2, 2))                  # just past its end (rounded there: on the safe side)
@@ -130,11 +130,11 @@ def test_canal_river_stream_clearance():
     assert W.quad_clear(box(1000 + re_ + 1.6 + 1, 0, 1, 1)) and not W.quad_clear(box(1000 + re_ + 1.4 + 1, 0, 1, 1))
     se = 1.25 + wc.GAME_PAD
     assert W.quad_clear(box(2000 - se - 1.1 - 1, 0, 1, 1)) and not W.quad_clear(box(2000 - se - 0.9 - 1, 0, 1, 1))
-    assert not W.quad_clear(box(100, edge + 3.4 + 3, 5, 3), extra=1.0)
+    assert not W.quad_clear(box(100, edge + 4.5 + 3, 5, 3), extra=1.0)
     # turned footprints
     c, s = math.cos(0.6), math.sin(0.6)
     q = box(0, 0, 6, 3) @ np.array([[c, s], [-s, c]]) + [150, 20]
-    assert W.quad_clear(q) == (float(np.min(q[:, 1])) > edge + 2.5)
+    assert W.quad_clear(q) == (float(np.min(q[:, 1])) > edge + wc.CLEARANCE["canal"])
 
 
 def test_lake_and_island():
@@ -189,7 +189,7 @@ def test_plot_quad_front_garden_and_voxel_back():
     card = dict(kit, type="house_bungalow:test")
     x0, x1, front, back = wc.plot_extent(card)
     assert front == 6.0 and abs(back - (17.0 - 6.0)) < 1e-6 and x1 >= (10.4 + 3.7) / 2
-    edge = 3.5 + wc.GAME_PAD + 2.5
+    edge = 3.5 + wc.GAME_PAD + wc.CLEARANCE["canal"]
     # facing the canal (zdir -z): the house itself 5 m clear, its front garden (6 m) not
     fm = np.array([100.0, edge + 5.0])
     assert W.quad_clear(np.array([fm + [-5.2, 0], fm + [5.2, 0], fm + [5.2, 10.1], fm + [-5.2, 10.1]]))
@@ -228,7 +228,7 @@ class _Scatter(sc.TileScatter):
 def test_emit_refuses_wet_after_the_same_draws():
     water = SimpleNamespace(rivers=RIVERS, lakes=LAKES)
     card = {"type": "house_detached:test", "kind": "detached", "width": 10.0, "depth": 8.0, "front": 6.0}
-    edge = 3.5 + wc.GAME_PAD + 2.5
+    edge = 3.5 + wc.GAME_PAD + wc.CLEARANCE["canal"]
     states = []
     for z, want in ((edge + 4.0, False), (edge + 25.0, True)):       # facing the canal: its front garden in the towpath / clear
         s = _Scatter(water)
@@ -288,7 +288,7 @@ def test_fringe_plots_keep_out_of_the_water():
     # side -1 (left of the road's direction, +x): the normal (-t.z, t.x) * side = (0, -1): away from the canal
     assert dry(plan, 500.0, -1, 5.0, "hedge")
     # side 1: towards it; a 5 m setback puts the house front 3 + 3.2 + 0.6 + 5 = 11.8 m out, its plot to ~28 m: clear
-    # of the canal's towpath (40 - 4.1 - 2.5 = 33.4 m)
+    # of the canal's towpath (40 - 4.1 - 3.6 = 32.3 m)
     assert dry(plan, 500.0, 1, 5.0, "hedge")
     assert not dry(plan, 500.0, 1, 14.0, "hedge")      # 14 m back: the plot reaches the towpath
     plan.water = None

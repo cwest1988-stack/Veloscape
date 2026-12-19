@@ -7,12 +7,15 @@ const WATER_SHADER := preload("res://shaders/water.gdshader")
 func build(world: WorldData, tex: SharedTextures) -> void:
 	for c in get_children():
 		c.queue_free()
-	var txt := FileAccess.get_file_as_string(world.dir.path_join("water.json"))
-	if txt == "":
-		return
-	var data = JSON.parse_string(txt)
-	if typeof(data) != TYPE_DICTIONARY:
-		return
+	# (V-014) with banks planned, the water as they left it (canals lifted, split at visible lakes); else the file
+	var data = world.water_data
+	if world.water_data.is_empty():
+		var txt := FileAccess.get_file_as_string(world.dir.path_join("water.json"))
+		if txt == "":
+			return
+		data = JSON.parse_string(txt)
+		if typeof(data) != TYPE_DICTIONARY:
+			return
 	var lake_mat := ShaderMaterial.new()
 	lake_mat.shader = WATER_SHADER
 	lake_mat.set_shader_parameter("noise_tex", tex.noise)
@@ -60,6 +63,8 @@ func build(world: WorldData, tex: SharedTextures) -> void:
 		var pts: Array = river["pts"]
 		if pts.size() < 2:
 			continue
+		if bool(river.get("skip", false)) or river.has("run"):
+			continue          # (V-014) in a visible lake (the lake draws it), or a lined run (below)
 		var hw: float = float(river["width"]) * 0.5 + 0.6
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -87,6 +92,24 @@ func build(world: WorldData, tex: SharedTextures) -> void:
 			prev_r = r
 		if n_tri > 0:
 			_add(st.commit(), river_mat)
+	if world.banks != null:
+		# (V-014) lined runs: the water from the walls' own mitred frames, tucked 0.05 m under each face
+		for r: Dictionary in world.banks.runs:
+			var P: PackedVector2Array = r["P"]
+			var M: PackedVector2Array = r["M"]
+			var W: PackedFloat32Array = r["W"]
+			var hw: float = float(r["rw"]) + 0.05
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for k in P.size() - 1:
+				var l0 := Vector3(P[k].x + M[k].x * hw, W[k], P[k].y + M[k].y * hw)
+				var r0 := Vector3(P[k].x - M[k].x * hw, W[k], P[k].y - M[k].y * hw)
+				var l1 := Vector3(P[k + 1].x + M[k + 1].x * hw, W[k + 1], P[k + 1].y + M[k + 1].y * hw)
+				var r1 := Vector3(P[k + 1].x - M[k + 1].x * hw, W[k + 1], P[k + 1].y - M[k + 1].y * hw)
+				MeshLib._tri(st, l0, r0, r1, Vector3.UP)
+				MeshLib._tri(st, l0, r1, l1, Vector3.UP)
+			_add(st.commit(), river_mat)
+		preload("res://scripts/bank_mesh.gd").build_into(self, world, tex)
 
 func _add(mesh: ArrayMesh, mat: Material) -> void:
 	if mesh == null or mesh.get_surface_count() == 0:

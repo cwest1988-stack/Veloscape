@@ -31,7 +31,7 @@ from scipy.spatial import cKDTree
 from . import houses as hs
 
 GAME_PAD = 0.6       # m: water.gd draws a river ribbon this far past half its width on each side
-CLEARANCE = {"canal": 2.5, "river": 1.5, "stream": 1.0, "lake": 0.5}   # m of bank kept clear past the drawn edge
+CLEARANCE = {"canal": 3.6, "river": 1.5, "stream": 1.0, "lake": 0.5}   # m of bank kept clear past the drawn edge (V-014: canal coping + towpath + verge)
 ABOVE = 2.0          # m: what stands more than this over a lake's level is not in it (game water_map.gd ABOVE)
 PLOT_MIN = 0.75      # the game shrinks a voxel plot wider than its house (+ garage) to 75% at most (voxel_houses.gd)
 PIECE = 4.0          # m: river lines are cut into pieces no longer than this

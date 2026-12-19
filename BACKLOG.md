@@ -42,6 +42,9 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   up, one on climb-holme-moss 71 m; 2287 of 10918 river points on climb-horseshoe-pass and 2840 of 5062 on c2c s10
   are more than 3 m up. V-014's bank walls would float with them, and V-013's 2 m height rule leaves out whatever
   stands under such a ribbon.
+- **Green line across a junction (found in V-014).** On Sogocycle at km 4.64, by the canal bridge, a thin green
+  line runs across the road where the side road's surface meets the main road. It is there with `--no-banks` too,
+  so it is the road meshes' seam, not the banks.
 
 ## Now
 
@@ -146,6 +149,12 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   river, canal and stream, meeting bridges cleanly; the Sogocycle canal sits about half a metre below its
   towpath at field level and still passes under its road bridge; nothing floats or sinks beside the banks;
   the tests pass; and Chris has ridden past it.
+- **Status, 19 Dec:** the Sogocycle canal is lifted and lined (uncommitted on `water/banks`); rivers and streams
+  are not walled yet. Chris's ride found a raised grass block by the bridge at km 4.64. The cause: the ground
+  within one 2 m texel of the water is pulled down below it, and past a strip narrowed or raised by a road that
+  pull showed as a ditch up to 1.7 m deep in front of the strip's skirt. Fixed with a grass apron past each
+  strip's edge that follows the ground as it would be without that pull (`water_banks.dry_heights`,
+  `bank_mesh._apron`).
 
 ## Next
 

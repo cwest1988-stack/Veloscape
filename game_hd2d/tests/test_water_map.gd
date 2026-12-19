@@ -83,10 +83,10 @@ func _test_ribbons() -> void:
 	# a 10 x 6 house beside the canal, its near side at z = 4.1 + gap
 	var ax := Vector2(1, 0)
 	var az := Vector2(0, 1)
-	check(not m.rect_near(Vector2(50, 4.1 + 2.6 + 3.0), ax, az, 5.0, 3.0), "canal: 2.6 m from the drawn edge is clear (2.5)")
-	check(m.rect_near(Vector2(50, 4.1 + 2.4 + 3.0), ax, az, 5.0, 3.0), "canal: 2.4 m from the drawn edge is too near")
-	check(not m.rect_near(Vector2(50, 4.1 + 2.4 + 3.0), ax, az, 5.0, 3.0, 0.0, NAN, false), "without the clearance: dry")
-	check(m.rect_near(Vector2(50, 4.1 + 3.4 + 3.0), ax, az, 5.0, 3.0, 1.0), "margin adds to the clearance")
+	check(not m.rect_near(Vector2(50, 4.1 + 3.7 + 3.0), ax, az, 5.0, 3.0), "canal: 3.7 m from the drawn edge is clear (3.6)")
+	check(m.rect_near(Vector2(50, 4.1 + 3.5 + 3.0), ax, az, 5.0, 3.0), "canal: 3.5 m from the drawn edge is too near")
+	check(not m.rect_near(Vector2(50, 4.1 + 3.5 + 3.0), ax, az, 5.0, 3.0, 0.0, NAN, false), "without the clearance: dry")
+	check(m.rect_near(Vector2(50, 4.1 + 4.5 + 3.0), ax, az, 5.0, 3.0, 1.0), "margin adds to the clearance")
 	check(m.rect_near(Vector2(50, 0), ax, az, 2.0, 1.0), "a rect in the canal")
 	check(m.rect_near(Vector2(50, 0), ax, az, 80.0, 30.0), "a rect over the canal (it runs inside)")
 	check(m.rect_near(Vector2(50, 8), ax, az, 5.0, 3.0, 0.0, 30.0), "ribbons count whatever the height (a house over a cutting)")
@@ -97,7 +97,7 @@ func _test_ribbons() -> void:
 	r.build({"rivers": [{"kind": "river", "width": 10.0, "pts": [[0, 0, 5], [0, 100, 5]]}, {"kind": "drain", "width": 2.0, "pts": [[300, 0, 5], [300, 100, 5]]}]})
 	check(not r.rect_near(Vector2(5.6 + 1.6 + 1, 50), ax, az, 1.0, 1.0) and r.rect_near(Vector2(5.6 + 1.4 + 1, 50), ax, az, 1.0, 1.0), "river: 1.5 m")
 	check(r.rect_near(Vector2(301.6 + 1.4 + 1, 50), ax, az, 1.0, 1.0), "an unknown kind counts as a river")
-	check(WaterMap.CLEAR_CANAL == 2.5 and WaterMap.CLEAR_RIVER == 1.5 and WaterMap.CLEAR_STREAM == 1.0 and WaterMap.CLEAR_LAKE == 0.5 \
+	check(WaterMap.CLEAR_CANAL == 3.6 and WaterMap.CLEAR_RIVER == 1.5 and WaterMap.CLEAR_STREAM == 1.0 and WaterMap.CLEAR_LAKE == 0.5 \
 		and WaterMap.PAD == 0.6, "clearances (V-014's banks share them)")
 	# quick tests
 	check(m.near_box(Rect2(-50, -50, 100, 100)) and not m.near_box(Rect2(1000, 1000, 100, 100)), "near_box")
@@ -230,7 +230,7 @@ func _test_filter() -> void:
 	var houses := PackedFloat32Array()
 	_put(houses, Vector3(100, 12, 80), X, Z)    # plot z 63..86: 9.9 m from the drawn edge (95.9): kept
 	_put(houses, Vector3(200, 12, 90), X, Z)    # plot to 96: in the water
-	_put(houses, Vector3(300, 12, 88), X, Z)    # plot to 94: 1.9 m from the edge, inside the canal's 2.5: dropped
+	_put(houses, Vector3(300, 12, 88), X, Z)    # plot to 94: 1.9 m from the edge, inside the canal's 3.6: dropped
 	_put(houses, Vector3(150, 21, 340), X, Z)   # in the lake (x 657..667, z 323..346): dropped
 	_put(houses, Vector3(188, 21.5, 405), X, Z * 0.5) # on the island (x 695..705, z 388..411), 8 m from its shore: kept
 	_put(houses, Vector3(150, 25, 400), X, Z)   # in the lake's outline but 5 m over its level (a hillside): kept

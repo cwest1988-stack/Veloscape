@@ -205,6 +205,8 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 				himg = Image.create_from_data(n, n, false, Image.FORMAT_RF, h.to_byte_array())
 				wa = WorldData.read_png(world.tile_path(ij, "_a.png"))
 				wb = WorldData.read_png(world.tile_path(ij, "_b.png"))
+				if world.banks != null and wa != null and wb != null:
+					world.banks.patch_weights(ij, wa, wb)     # (V-014) mud bed, no rock or forest under the banks
 		if not hi:
 			himg = world.base_region(world.base_h_img, ij)
 			wa = world.base_region(world.base_wa_img, ij)
@@ -216,10 +218,13 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 		var cimg: Image = null
 		if hi:
 			var cpath := world.tile_path(ij, "_c.zf32")
-			if FileAccess.file_exists(cpath):
-				var cd := WorldData.read_zf32(cpath)
-				if cd.size() == n * n:
-					cimg = Image.create_from_data(n, n, false, Image.FORMAT_RF, cd.to_byte_array())
+			var cd := WorldData.read_zf32(cpath) if FileAccess.file_exists(cpath) else PackedFloat32Array()
+			# (V-014) the banks' water and deck ceiling merged in: the same window keeps terrain under the water and
+			# the strips at every LOD (a tile with no road ceiling gets one)
+			if world.banks != null and world.banks.has_tile(ij):
+				cd = world.banks.merge_ceiling(ij, cd)
+			if cd.size() == n * n:
+				cimg = Image.create_from_data(n, n, false, Image.FORMAT_RF, cd.to_byte_array())
 		elif world.base_c_img != null:
 			cimg = world.base_region(world.base_c_img, ij)
 		# Testing: --no-road-ceiling turns the LOD clamp off (to compare before/after).

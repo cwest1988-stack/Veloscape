@@ -375,7 +375,53 @@ func load_world(world_dir: String) -> bool:
 		_ease_widths()
 		_prepare_route()
 		_prepare_road_classes()
+		if base_h.size() == base_nx * base_nz:
+			_load_banks()
 	return route_n > 2 and base_h.size() == base_nx * base_nz
+
+## (V-014) Square, lined banks (water_banks.gd; Chris, 19 Dec 2026: "can you line river banks and canal banks and make
+## them more square"): the plan, made once here, or null. Testing: --no-banks (the old water exactly), --no-bank-lift
+## (walls at the builder's levels). Journey sections have none yet (each section's builder levels differ; to come).
+const WaterBanks := preload("res://scripts/water_banks.gd")
+var banks: WaterBanks = null
+## water.json as the game draws it once banks are planned (canals split at visible lakes, pounds lifted; water.gd, the
+## water map), {} = water.gd reads the file itself
+var water_data := {}
+
+func _load_banks() -> void:
+	banks = null
+	water_data = {}
+	var args := OS.get_cmdline_user_args()
+	if "--no-banks" in args:
+		return
+	var path := dir.path_join("water.json")
+	if not FileAccess.file_exists(path):
+		return
+	var raw = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(raw) != TYPE_DICTIONARY:
+		return
+	if not j_owner.is_empty():
+		print("BANKS: journey section %d: no banks yet (no lift, no stamp, no walls)" % j_index)
+		return
+	on_road(0.0, 0.0)         # the road grid, before anything asks it
+	var b := WaterBanks.new()
+	water_data = b.plan(self, raw, not ("--no-bank-lift" in args))
+	if b.runs.is_empty():
+		water_data = {}
+		return
+	_water_map = WaterMap.new()
+	_water_map.build(water_data)
+	b.stamp_all(self)
+	b.stamp_base(self)
+	b.release()
+	for ij in hi_cache.keys():
+		hi_cache[ij] = b.apply_heights(ij, hi_cache[ij])
+	banks = b
+	print(b.log_line())
+
+## (V-014) On a bank: the water, coping, towpath or grass edge of a lined river, canal or stream.
+func in_bank(x: float, z: float) -> bool:
+	return banks != null and banks.zone_at(x, z) >= WaterBanks.Z_GRASS
 
 ## The junction boxes the game draws as boxes (9 Dec 2026; owner: "really look at the road markings and layouts,
 ## still the most glitchy thing in game"). A box with no signals whose main road - the two roads that carry on
@@ -1695,6 +1741,8 @@ func load_tile_heights(ij: Vector2i) -> PackedFloat32Array:
 		return hi_cache[ij]
 	var h := read_zf32(tile_path(ij, ".zf32"))
 	if h.size() == hi_n * hi_n:
+		if banks != null:
+			h = banks.apply_heights(ij, h)     # (V-014) the banks' edits
 		hi_cache[ij] = h
 	return h
 
@@ -1737,7 +1785,7 @@ func in_water(x: float, z: float) -> bool:
 ## Could a farm field be here: not water, mown park / gardens or built-up ground (hd_grass.gd mark_farmland)?
 func farmable(x: float, z: float) -> bool:
 	var c := land_b(x, z)
-	return c.a <= WATER_SOLID and c.b <= 0.5 and c.g <= 0.5 and not water_map().in_ribbon(x, z)
+	return c.a <= WATER_SOLID and c.b <= 0.5 and c.g <= 0.5 and not water_map().in_ribbon(x, z) and not in_bank(x, z)
 
 ## (V-013) The water the game draws (water_map.gd), made once in load_world from water.json and read-only after, so worker
 ## threads may share it. Empty before a world is loaded (made here, never on first use: two threads could race to it).
