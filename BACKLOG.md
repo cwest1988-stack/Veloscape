@@ -23,6 +23,13 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 
 ## Inbox
 
+- **Main as committed crashes when a ride starts (found 19 Dec).** A fresh checkout of `38315ab8`, the last
+  commit on main, crashed in 5 of 6 test rides (sogocycle-route, `--autostart`), right after "Ride
+  preparation". The graphics chip resets: DirectX 12 reports DXGI_ERROR_DEVICE_REMOVED in
+  `sprite_trees.gd _shoot_all`, and Vulkan exits with an access violation. V-001 is not the cause (it
+  crashes without it too). The same commit with the main folder's uncommitted changes copied in rode 4 of 4,
+  and the installed game rode 3 of 3. So the fix is somewhere in the uncommitted work: commit it soon, or
+  any fresh checkout and any installer built from main will crash.
 - **Wall art colours (found in V-011).** `tools/make_wall_pixel_art.py` cannot reproduce the committed lime,
   cotswold and gritstone wall pictures: those carry a colour grade (about 7-8 levels redder) that the tool
   doesn't apply. The five new stones (sand, slate, granite, red sandstone, whinstone) are plain tool output,
@@ -35,8 +42,6 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   `docs/briefs/regional_models.md` section 7: a region allow-list for one-region house forms, farms and
   churches chosen by local stone, pubs by style, keeping new stone tones out of worlds without regions, and
   wiring up chapels, field barns, stiles, bilberry, bracken and hedge banks.
-- **Two new scripts have no `.uid` file.** `world_regions.gd` and `tests/test_world_regions.gd` (V-011). The
-  Godot editor makes them on first open; commit them then.
 
 ## Now
 
