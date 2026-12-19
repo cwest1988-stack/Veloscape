@@ -4,7 +4,9 @@ shader_type canvas_item;
 // mask_tex.r encodes part ID * (25/255):
 //   1=Jersey, 2=Bibs, 3=Helmet, 4=GlassesLens, 6=Socks, 7=Shoes, 8=Skin, 9=Hair
 // mask_tex.g > 0.5 marks Jersey sleeves/arms so stripey patterns wrap cleanly down both arms!
+// In Autumn & Winter (global season >= 2.0), forearms extend into long jersey sleeves and legs/socks into long tights!
 uniform sampler2D mask_tex : filter_nearest;
+global uniform float season;
 
 uniform vec3 jersey_col = vec3(0.15, 0.44, 0.90);
 uniform vec3 pattern_col = vec3(0.94, 0.96, 0.98);
@@ -43,18 +45,23 @@ void fragment() {
 	}
 	vec2 m = texture(mask_tex, UV).rg;
 	int part = int(floor(m.r * 255.0 / 25.0 + 0.5));
-	bool is_sleeve = (m.g > 0.5) && (UV.y < 0.40);
+	float sea = mod(season + 4.0, 4.0);
+	bool cold_kit = (sea >= 2.0 && sea < 3.98);
+	// In Autumn & Winter, extend jersey sleeves down the forearms to the gloves, and bib tights down to the shoes!
+	bool cold_forearm = cold_kit && (part == 8) && (UV.y >= 0.34 && UV.y <= 0.515) && (abs(UV.x - 0.50) > 0.085);
+	bool cold_leg = cold_kit && ((part == 8 && UV.y >= 0.58) || part == 6);
+	bool is_sleeve = ((m.g > 0.5) && (UV.y < 0.40)) || cold_forearm;
 	float lum = dot(src.rgb, vec3(0.299, 0.587, 0.114));
 	vec3 out_rgb = src.rgb;
 
-	if (part == 1) {
+	if (part == 1 || cold_forearm) {
 		// Jersey + live cycling patterns (hoops / chest band / diagonal sash / team)
-		// Wrapped seamlessly onto BOTH torso AND arms/sleeves!
+		// Wrapped seamlessly onto BOTH torso AND arms/sleeves (including full-length forearms in Autumn/Winter)!
 		vec3 target = jersey_col;
 		// Torso vertical UV range: collar ~0.225 down to waist hem ~0.470
 		float ty = clamp((UV.y - 0.225) / 0.245, 0.0, 1.0);
 		float tx = (UV.x - 0.50) * 3.8;
-		// Sleeve axis coordinate: matches ty at the shoulder seam and tilts perpendicular to upper arms
+		// Sleeve axis coordinate: matches ty at the shoulder seam and continues down the forearms
 		float dx_arm = max(abs(UV.x - 0.50) - 0.075, 0.0);
 		float arm_t = ((UV.y - 0.225) * 0.95 + dx_arm * 0.34) / 0.245;
 
@@ -72,27 +79,28 @@ void fragment() {
 				target = pattern_col;
 			}
 		} else if (jersey_pattern == 3) {
-			// Diagonal race sash across torso + sleeve shoulder/cuff trim
+			// Diagonal race sash across torso + sleeve cuff trim
 			float d = tx + (ty - 0.45) * 1.45;
-			if (d >= -0.19 && d <= 0.19) {
+			if (!cold_forearm && d >= -0.19 && d <= 0.19) {
 				target = pattern_col;
-			} else if (is_sleeve && arm_t >= 0.55) {
+			} else if (is_sleeve && (cold_kit ? (arm_t >= 1.08 && arm_t <= 1.24) : (arm_t >= 0.55))) {
 				target = pattern_col;
 			}
 		} else if (jersey_pattern == 4) {
 			// Team shoulders + upper sleeves + cuff accent + bib-colored waist
 			if ((!is_sleeve && ty < 0.26) || (is_sleeve && arm_t < 0.30)) {
 				target = pattern_col;
-			} else if (is_sleeve && arm_t > 0.56) {
+			} else if (is_sleeve && (cold_kit ? (arm_t >= 1.08 && arm_t <= 1.24) : (arm_t > 0.56))) {
 				target = pattern_col;
 			} else if (!is_sleeve && ty > 0.74) {
 				target = bib_col;
 			}
 		}
-		out_rgb = shade_recolor(target, lum, 0.54, 0.30);
-	} else if (part == 2) {
-		// Bib shorts (base sprite is dark navy ~lum 0.20..0.34)
-		out_rgb = shade_recolor(bib_col, lum, 0.25, 0.22);
+		out_rgb = shade_recolor(target, lum, cold_forearm ? 0.72 : 0.54, 0.30);
+	} else if (part == 2 || cold_leg) {
+		// Bib shorts (and full-length cycling tights down to shoes in Autumn/Winter)
+		float ref_m = (part == 2) ? 0.25 : ((part == 6) ? 0.86 : 0.72);
+		out_rgb = shade_recolor(bib_col, lum, ref_m, 0.22);
 	} else if (part == 3) {
 		if (tint_helmet) {
 			out_rgb = shade_recolor(helmet_col, lum, 0.80, 0.45);

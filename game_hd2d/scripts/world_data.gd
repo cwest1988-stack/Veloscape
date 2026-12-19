@@ -39,9 +39,10 @@ var _head := PackedFloat32Array()    # heading per sample: rad clockwise from no
 var _kappa := PackedFloat32Array()   # signed curvature per sample: 1/m, + = bending right
 var _turn := 0.0                     # closed loop: heading gained over one lap (whole turns)
 # Riding line (prepare_line): where the rider actually goes, inside their lane.
-# (owner, 3 Dec 2026: "move the cyclist to closer to the middle road": was 0.45, the lane's middle)
-const LANE := 0.24                   # where the rider rides, as a share of the half width from the centre line
+# Middle of the lane (0.50 of the half width from the centre line).
+const LANE := 0.50                   # where the rider rides, as a share of the half width from the centre line
 const LINE_CENTRE_GAP := 0.35        # m: the line never comes nearer the centre line than this
+const LINE_KERB_GAP := 0.55          # m: the line never comes nearer the kerb / verge edge than this
 const LINE_ROOM := 1.0               # m the line may move either side of the lane's middle (less on narrow roads)
 const LINE_PASSES := 24              # relaxation passes (smooth, pull back inside the room)
 const LINE_BOX := 4                  # samples: half width of the running mean (used twice per pass)
@@ -973,8 +974,9 @@ func prepare_line(side: float) -> void:
 		bx[k] = _ri(k, 0) + nx[k] * side * LANE * hw
 		bz[k] = _ri(k, 2) + nz[k] * side * LANE * hw
 		var r0 := clampf(0.33 * hw, 0.0, LINE_ROOM)
+		var ro0 := minf(r0, maxf((1.0 - LANE) * hw - LINE_KERB_GAP, 0.0))
 		var ri0 := minf(r0, maxf(LANE * hw - LINE_CENTRE_GAP, 0.0))
-		room[k] = lerpf(r0, minf(r0, RING_ROOM), _rw[k])
+		room[k] = lerpf(ro0, minf(ro0, RING_ROOM), _rw[k])
 		room_in[k] = lerpf(ri0, minf(ri0, RING_ROOM), _rw[k])
 		off[k] = 0.0
 	var px := PackedFloat64Array()

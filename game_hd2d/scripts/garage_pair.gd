@@ -1,8 +1,11 @@
 extends Node3D
 ## Garage v14. Each GLB contains a complete rider, bike and animated skeleton.
-const BIKES := {"supersix_54":"Cannondale", "rb_road":"Original", "canyon_endurace":"Canyon",
-	"kinesis_aithein":"Kinesis", "wilier":"Wilier", "gif_road":"Original"}
-const PAINT := ["Endurace","Bianco","Ballistec","Original","Aithein"]
+const BIKES := {"supersix_54":"Cannondale", "rb_road":"Classic_Steel", "canyon_endurace":"Canyon",
+	"canyon_ultimate":"Canyon_Ultimate", "canyon_aeroad":"Canyon_Aeroad",
+	"ribble_ultra_slr":"Ribble_Ultra_SLR", "ribble_ultra_road":"Ribble_Ultra_Road",
+	"specialized_tarmac_sl9":"Specialized_Tarmac_SL9", "specialized_aethos_2":"Specialized_Aethos_2", "specialized_roubaix":"Specialized_Roubaix",
+	"kinesis_aithein":"Kinesis", "wilier":"Wilier", "gif_road":"Classic_Steel"}
+const PAINT := ["Endurace","Ultimate","Aeroad","RibbleUltra","RibbleRoad","TarmacSL9","Aethos2","Roubaix","Bianco","Ballistec","Original","Aithein"]
 const R := 0.341
 const SPAN := 0.9858
 const SITTING := "Ride_Seated"
@@ -16,6 +19,7 @@ const RISE := "Seated_to_OutOfSaddle"
 const SIT := "OutOfSaddle_to_Seated"
 const EASE := "Ride_to_Coast"
 const NEXT := {START:SITTING, RISE:STANDING, SIT:SITTING, EASE:FREE, STOP:REST}
+const SEASON_KIT_SHADER := preload("res://shaders/rider_kit_season.gdshader")
 var player: AnimationPlayer
 var rig: Skeleton3D
 var wheels: Array[int] = []
@@ -88,6 +92,26 @@ func _dress(mi: MeshInstance3D, host) -> void:
 	var mesh := mi.mesh
 	if mesh == null:
 		return
+	# Tag Rider mesh Body vertices with arm/leg bone masks so Autumn & Winter show long sleeves & tights.
+	var is_rider := mi.name == "Rider"
+	if is_rider and rig != null:
+		_tag_seasonal_limbs(mi)
+		mesh = mi.mesh
+	# Capture exact BibShorts and Jersey base colours so long sleeves & tights match seamlessly.
+	var bib_col: Color = host.KIT_COLOURS.get("black", Color(0.05, 0.05, 0.06))
+	var jer_col: Color = host.JERSEYS.get(Settings.jersey_color, Color(0.10, 0.30, 0.75))
+	for i in mesh.get_surface_count():
+		var m0 := mesh.surface_get_material(i) as StandardMaterial3D
+		if m0 == null:
+			continue
+		if m0.resource_name == "BibShorts":
+			bib_col = m0.albedo_color if Settings.shorts_color == "black" else host.KIT_COLOURS.get(Settings.shorts_color, m0.albedo_color)
+		elif m0.resource_name == "Jersey":
+			jer_col = host.JERSEYS.get(Settings.jersey_color, m0.albedo_color)
+	var pat_cols: Array = host.jersey_pattern_colours() if Settings.jersey_pattern != "plain" else [jer_col, Color.WHITE, bib_col]
+	var pat_kind: int = Settings.JERSEY_PATTERNS.find(Settings.jersey_pattern) if Settings.jersey_pattern != "plain" else 0
+	if pat_kind < 0:
+		pat_kind = 0
 	for i in mesh.get_surface_count():
 		var m := mesh.surface_get_material(i) as StandardMaterial3D
 		if m == null:
@@ -102,6 +126,9 @@ func _dress(mi: MeshInstance3D, host) -> void:
 				colour = host.JERSEYS.get(Settings.jersey_color, colour)
 			"Body", "Body2", "Body_2":
 				colour = host.SKINS.get(Settings.skin_tone, colour)
+				if is_rider:
+					mi.set_surface_override_material(i, _seasonal_kit_mat(false, colour, pat_cols, pat_kind, bib_col, m.roughness))
+					continue
 			"Helmet", "LipEdge":
 				colour = host.JERSEYS.get(Settings.helmet_color, colour)
 			"BibShorts":
@@ -109,6 +136,9 @@ func _dress(mi: MeshInstance3D, host) -> void:
 					colour = host.KIT_COLOURS.get(Settings.shorts_color, colour)
 			"Socks", "Cuff":
 				colour = host.KIT_COLOURS.get(Settings.sock_color, colour)
+				if is_rider:
+					mi.set_surface_override_material(i, _seasonal_kit_mat(true, colour, pat_cols, pat_kind, bib_col, m.roughness))
+					continue
 			"Shoes", "Boot", "Lace":
 				colour = host.KIT_COLOURS.get(Settings.shoe_color, colour)
 			"Sidewall":
@@ -128,6 +158,85 @@ func _dress(mi: MeshInstance3D, host) -> void:
 			mi.set_surface_override_material(i, tinted)
 	if mesh.get_surface_count() > 0 and mesh.surface_get_material(0).resource_name == "Tyre":
 		_resize_rims(mi)
+
+## Bake vertex colour tags onto Rider "Body" surfaces from skeleton arm/leg bone weights
+## (R = arm skin, G = leg skin, B = normalized forearm progress from elbow to wrist).
+func _tag_seasonal_limbs(mi: MeshInstance3D) -> void:
+	var arm_bones := {}
+	for bn in ["ElbowR", "SleeveR", "ArmR", "ElbowL", "SleeveL", "ArmL"]:
+		var id := rig.find_bone(bn)
+		if id >= 0:
+			arm_bones[id] = true
+	var leg_bones := {}
+	for bn in ["KneeR", "ThighR", "CalfR", "KneeL", "ThighL", "CalfL"]:
+		var id := rig.find_bone(bn)
+		if id >= 0:
+			leg_bones[id] = true
+	if arm_bones.is_empty() and leg_bones.is_empty():
+		return
+	var glove_l := rig.find_bone("GloveL")
+	var glove_r := rig.find_bone("GloveR")
+	var elbow_l := rig.find_bone("ElbowL")
+	var elbow_r := rig.find_bone("ElbowR")
+	var arm_l := rig.find_bone("ArmL")
+	var sleeve_l := rig.find_bone("SleeveL")
+	var gl_p := rig.get_bone_global_rest(glove_l).origin if glove_l >= 0 else Vector3.ZERO
+	var gr_p := rig.get_bone_global_rest(glove_r).origin if glove_r >= 0 else Vector3.ZERO
+	var el_p := rig.get_bone_global_rest(elbow_l).origin if elbow_l >= 0 else Vector3.ZERO
+	var er_p := rig.get_bone_global_rest(elbow_r).origin if elbow_r >= 0 else Vector3.ZERO
+	var src := mi.mesh
+	var result := ArrayMesh.new()
+	for s in src.get_surface_count():
+		var a := src.surface_get_arrays(s)
+		var mat := src.surface_get_material(s)
+		var tag := mat.resource_name if mat != null else ""
+		if tag in ["Body", "Body2", "Body_2"] and a[Mesh.ARRAY_BONES] != null and a[Mesh.ARRAY_WEIGHTS] != null:
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+			var cols := PackedColorArray()
+			cols.resize(v.size())
+			var stride := int(bones.size() / max(v.size(), 1))
+			for vi in v.size():
+				var aw := 0.0
+				var lw := 0.0
+				var is_left := false
+				for k in stride:
+					var bid := bones[vi * stride + k]
+					var bw := weights[vi * stride + k]
+					if bw <= 0.001:
+						continue
+					if arm_bones.has(bid):
+						aw += bw
+						if bid == elbow_l or bid == arm_l or bid == sleeve_l:
+							is_left = true
+					elif leg_bones.has(bid):
+						lw += bw
+				var arm_t := 0.0
+				if aw > 0.45:
+					var ep := el_p if is_left else er_p
+					var gp := gl_p if is_left else gr_p
+					var seg := gp - ep
+					var slen := maxf(seg.length(), 0.05)
+					arm_t = clampf(0.35 + (v[vi] - ep).dot(seg / slen) / slen * 0.65, 0.0, 1.0)
+				cols[vi] = Color(1.0 if aw > 0.45 else 0.0, 1.0 if lw > 0.45 else 0.0, arm_t, 1.0)
+			a[Mesh.ARRAY_COLOR] = cols
+		result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+		result.surface_set_material(s, mat)
+	mi.mesh = result
+
+func _seasonal_kit_mat(is_sock: bool, base_c: Color, pat_cols: Array, pat_kind: int, bib_c: Color, rough: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = SEASON_KIT_SHADER
+	mat.set_shader_parameter("is_sock_part", is_sock)
+	mat.set_shader_parameter("base_col", base_c)
+	mat.set_shader_parameter("jersey_base", pat_cols[0])
+	mat.set_shader_parameter("jersey_stripe", pat_cols[1])
+	mat.set_shader_parameter("jersey_accent", pat_cols[2])
+	mat.set_shader_parameter("pattern_kind", pat_kind)
+	mat.set_shader_parameter("tights_col", bib_c)
+	mat.set_shader_parameter("base_roughness", rough)
+	return mat
 
 # Remap the inner lip, decals and spoke ends around each axle. Leave the tyre
 # and the outer edge of the rim fixed so the contact points stay on the road.

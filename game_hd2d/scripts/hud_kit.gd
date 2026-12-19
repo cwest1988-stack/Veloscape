@@ -70,52 +70,99 @@ static var _fonts := {}
 static var _sb: StyleBoxFlat
 
 # --------------------------------------------------------------------------- fonts
-static func _base(file: String, fallback: Array, stretch: int) -> Font:
+static var _raw_fonts := {}
+
+static func _load_font_file(file: String, fallback: Array, stretch: int, pixel := false, crisp_aa := false) -> Font:
+	var cache_key := "%s|%s|%s" % [file, str(pixel), str(crisp_aa)]
+	if _raw_fonts.has(cache_key):
+		return _raw_fonts[cache_key]
 	var path := "res://fonts/" + file
+	var ff: FontFile = null
 	if ResourceLoader.exists(path):
 		var f = load(path)
-		if f is Font:
-			return f
-	if FileAccess.file_exists(path):
-		var ff := FontFile.new()
-		if ff.load_dynamic_font(path) == OK:
-			return ff
-	# Fonts missing (see game/fonts/): the nearest Windows fonts.
+		if f is FontFile:
+			ff = (f as FontFile).duplicate() as FontFile
+	if ff == null and FileAccess.file_exists(path):
+		ff = FontFile.new()
+		if ff.load_dynamic_font(path) != OK:
+			ff = null
+	if ff != null:
+		if pixel:
+			ff.antialiasing = TextServer.FONT_ANTIALIASING_NONE if crisp_aa else TextServer.FONT_ANTIALIASING_GRAY
+			ff.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+			ff.hinting = TextServer.HINTING_NONE
+			ff.generate_mipmaps = false
+		_raw_fonts[cache_key] = ff
+		return ff
 	var sf := SystemFont.new()
 	sf.font_names = PackedStringArray(fallback)
 	sf.font_weight = 700
 	sf.font_stretch = stretch
+	_raw_fonts[cache_key] = sf
 	return sf
+
+static func _configure_variation(fv: FontVariation, key: String, style: String) -> void:
+	var ts := TextServerManager.get_primary_interface()
+	fv.variation_opentype = {}
+	fv.opentype_features = {}
+	fv.spacing_glyph = 0
+	match style:
+		"oxanium":
+			if key == "text":
+				fv.base_font = _load_font_file("Oxanium-SemiBold.ttf", ["Inter", "Segoe UI", "Arial"], 100, false, false)
+			else:
+				fv.base_font = _load_font_file("Oxanium-Bold.ttf", ["Barlow Condensed", "Segoe UI", "Arial"], 100, false, false)
+			if key == "num":
+				fv.opentype_features = {ts.name_to_tag("tnum"): 1}
+			elif key == "label":
+				fv.spacing_glyph = 1
+		"jersey15":
+			fv.base_font = _load_font_file("Jersey15-Regular.ttf", ["Barlow Condensed", "Segoe UI", "Arial"], 75, true, true)
+			if key == "num":
+				fv.opentype_features = {ts.name_to_tag("tnum"): 1}
+			elif key == "label":
+				fv.spacing_glyph = 1
+		_: # "clean" and "classic" menus use crisp Barlow Condensed + Inter
+			if key == "num":
+				fv.base_font = _load_font_file("BarlowCondensed-ExtraBold.ttf", ["Barlow Condensed", "Bahnschrift", "Arial Narrow"], 75, false, false)
+				fv.opentype_features = {ts.name_to_tag("tnum"): 1}
+			else:
+				fv.base_font = _load_font_file("Inter-Variable.ttf", ["Inter", "Segoe UI", "Arial"], 100, false, false)
+				fv.variation_opentype = {ts.name_to_tag("wght"): 600 if key == "text" else 700}
+				if key == "label":
+					fv.spacing_glyph = 1
+
+static func _active_font_style() -> String:
+	return str(Settings.ui_font) if Settings != null else "oxanium"
 
 static func _font(key: String) -> Font:
 	if _fonts.has(key):
 		return _fonts[key]
-	var ts := TextServerManager.get_primary_interface()
 	var fv := FontVariation.new()
-	if key == "num":
-		fv.base_font = _base("BarlowCondensed-ExtraBold.ttf", ["Barlow Condensed", "Bahnschrift", "Arial Narrow"], 75)
-		fv.opentype_features = {ts.name_to_tag("tnum"): 1}
-	else:
-		fv.base_font = _base("Inter-Variable.ttf", ["Inter", "Segoe UI", "Arial"], 100)
-		fv.variation_opentype = {ts.name_to_tag("wght"): 600 if key == "text" else 700}
-		if key == "label":
-			fv.spacing_glyph = 1     # labels are 11 px with 0.08 em tracking
+	_configure_variation(fv, key, _active_font_style())
 	_fonts[key] = fv
 	return fv
 
-## Barlow Condensed 800 with tabular digits: every number.
+## Live-switches every cached UI & cycling computer font when Settings.ui_font changes.
+static func apply_font_choice() -> void:
+	var style := _active_font_style()
+	for key in _fonts.keys():
+		_configure_variation(_fonts[key] as FontVariation, str(key), style)
+	preload("res://scripts/pixel_font.gd").apply_font_choice()
+
+## Active display font with tabular digits: every number and hero heading.
 static func num() -> Font:
 	return _font("num")
 
-## Inter 700, tracked out: the small uppercase labels and units.
+## Active label font, tracked out: small uppercase labels and units.
 static func lbl() -> Font:
 	return _font("label")
 
-## Inter 600: ordinary text.
+## Active body font: ordinary UI text.
 static func txt() -> Font:
 	return _font("text")
 
-## Inter 700.
+## Active bold font: headings and accents.
 static func bold() -> Font:
 	return _font("bold")
 

@@ -46,8 +46,15 @@ func build(world: WorldData, segs: Array, lib: MeshLib, tex: SharedTextures, kee
 	var side := -1.0 if keep_left else 1.0
 	_frame_mat = lib._props(0, Color(0.74, 0.76, 0.78), tex)       # brushed aluminium truss
 	_sign_mat = lib._props(9, Color(1, 1, 1), tex)
-	if _font == null and ResourceLoader.exists("res://fonts/BarlowCondensed-ExtraBold.ttf"):
-		_font = load("res://fonts/BarlowCondensed-ExtraBold.ttf")
+	if _font == null:
+		if ResourceLoader.exists("res://fonts/Jersey15-Regular.ttf"):
+			_font = load("res://fonts/Jersey15-Regular.ttf")
+		elif FileAccess.file_exists("res://fonts/Jersey15-Regular.ttf"):
+			var jf := FontFile.new()
+			if jf.load_dynamic_font("res://fonts/Jersey15-Regular.ttf") == OK:
+				_font = jf
+		elif ResourceLoader.exists("res://fonts/BarlowCondensed-ExtraBold.ttf"):
+			_font = load("res://fonts/BarlowCondensed-ExtraBold.ttf")
 	# A single-line route (ridden out and back): a gate at its far end, just before the turning
 	# loop, and an island in the middle of each turning loop so it reads as a mini roundabout.
 	if end_gate:

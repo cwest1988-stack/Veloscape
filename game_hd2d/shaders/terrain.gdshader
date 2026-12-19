@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 
 // Per-chunk data (from the world builder)
 uniform sampler2D height_tex : filter_linear, repeat_disable;
@@ -436,9 +437,28 @@ void fragment() {
 		// Distant forests read as dark, lumpy canopy.
 		if (v_canopy > 0.0) {
 			float lump = texture(noise_tex, wo_uv(xz, 22.0)).r * 0.6 + texture(noise_tex, wo_uv(xz, 70.0)).r * 0.4;
-			col = mix(col, canopy_color * (0.6 + 0.9 * lump), v_canopy);
+			vec3 ccol = canopy_color * (0.6 + 0.9 * lump);
+			float c_wk = winter_snow_factor(season);
+			if (c_wk > 0.001) {
+				ccol = mix(ccol, ws_snow_color(v_world, 0.85), c_wk * smoothstep(0.38, 0.78, lump) * 0.82);
+			}
+			col = mix(col, ccol, v_canopy);
 		}
 		col *= 0.86 + 0.28 * macro;
+
+		// Winter blanket of snow across countryside terrain, fields, meadows, and hills (steep cliffs stay rock).
+		float wk_ter = winter_snow_factor(season);
+		float ter_snow = snow;
+		if (wk_ter > 0.001) {
+			float drift_n = ws_noise(xz * 0.045 + vec2(3.7, 9.1)) * 0.6 + mid * 0.4;
+			float slope_keep = 1.0 - smoothstep(0.28, 0.54, slope + (mid - 0.5) * 0.16);
+			// Slightly thinner under deep woodland floor (w[2]) and on sandy beach tide line (w[9]).
+			float cover = (1.0 - w[2] * 0.24) * (1.0 - w[9] * 0.65);
+			float w_amt = wk_ter * slope_keep * cover * mix(0.76, 0.97, smoothstep(0.18, 0.82, drift_n));
+			vec3 sc = ws_snow_color(v_world, n.y);
+			col = mix(col, sc, w_amt);
+			ter_snow = max(ter_snow, w_amt);
+		}
 
 		float nstr = 0.7 * (1.0 - smoothstep(40.0, 260.0, dist));
 		vec3 tng = normalize(vec3(n.y, -n.x, 0.0));
@@ -446,7 +466,7 @@ void fragment() {
 		vec3 nf = normalize(n + (tng * nt.x - bit * nt.y) * nstr);
 
 		ALBEDO = px_quant(col, pcell, pk);
-		ROUGHNESS = mix(0.95, 0.55, snow);
+		ROUGHNESS = mix(0.95, 0.62, ter_snow);
 		SPECULAR = 0.3;
 		NORMAL = normalize((VIEW_MATRIX * vec4(nf, 0.0)).xyz);
 

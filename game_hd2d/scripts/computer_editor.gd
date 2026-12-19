@@ -534,12 +534,20 @@ func refresh() -> void:
 
 	for c in _opt_ride_row.get_children():
 		c.queue_free()
-	var trn_b := _px_button("TRAINER / ERG", false, Vector2(0, 38))
+	var cam_b := _px_button("CAMERA", false, Vector2(0, 38))
+	cam_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cam_b.pressed.connect(func():
+		if computer != null:
+			computer.set_camera_panel_open(true)
+		closed.emit())
+	_opt_ride_row.add_child(cam_b)
+
+	var trn_b := _px_button("TRAINER", false, Vector2(0, 38))
 	trn_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	trn_b.pressed.connect(func(): trainer_requested.emit())
 	_opt_ride_row.add_child(trn_b)
 
-	var rset_b := _px_button("RIDE SETTINGS", false, Vector2(0, 38))
+	var rset_b := _px_button("SETTINGS", false, Vector2(0, 38))
 	rset_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rset_b.pressed.connect(func(): ride_settings_requested.emit())
 	_opt_ride_row.add_child(rset_b)

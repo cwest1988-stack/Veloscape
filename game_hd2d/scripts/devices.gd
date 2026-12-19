@@ -7,6 +7,10 @@ signal log_message(msg: String)
 ## A button on a handlebar controller (Zwift Click, Play, Ride; bridge role "controller") went down or
 ## up. id: plus, minus, up, down, left, right, a, b, y, z, power_up.
 signal controller_button(id: String, down: bool)
+signal virtual_gear_changed(gear: int)
+
+const VIRTUAL_GEAR_MIN := 1
+const VIRTUAL_GEAR_MAX := 24
 
 ## What each controller button does: the key it presses, so it works wherever that key does (ride,
 ## pause screen, menus). + / - = Up / Down: ERG target, workout intensity, or the resistance trim in
@@ -37,6 +41,8 @@ var virtual_power := 0.0     # the keyboard rider is at rest until you press Up 
 var auto_ride := false       # testing only (--autostart / --power): the keyboard rider rides by itself
 var virtual_cadence := 0.0
 var force_virtual := false
+var virtual_gear := 12       # Zwift Hub + Zwift Click 24-speed virtual gear (1..24)
+var _mock_zwift_gear := false
 var _seen_live := false      # a trainer or power meter has been connected this session
 var erg_target := -1.0       # when >= 0 the virtual rider follows it
 
@@ -65,6 +71,10 @@ var _last_erg_ms := 0
 var _web_bt: JavaScriptObject = null   # web build: window.VBT (Web Bluetooth), else null
 
 func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--mock-zwift-gear="):
+			_mock_zwift_gear = true
+			virtual_gear = clampi(int(a.trim_prefix("--mock-zwift-gear=")), VIRTUAL_GEAR_MIN, VIRTUAL_GEAR_MAX)
 	if OS.has_feature("web"):
 		# Web build: no UDP and no bridge program. The page's Web Bluetooth module (tools/web/veloscape_bt.js,
 		# window.VBT) speaks the bridge's messages instead: _send hands it commands, _process takes its replies.
@@ -148,6 +158,11 @@ func _on_bridge_msg(msg) -> void:
 			live_cadence = float(msg.get("cadence", 0))
 			live_hr = float(msg.get("hr", 0))
 			live_speed = float(msg.get("speed", 0))
+			if msg.has("gear"):
+				var g := clampi(int(msg["gear"]), VIRTUAL_GEAR_MIN, VIRTUAL_GEAR_MAX)
+				if g != virtual_gear:
+					virtual_gear = g
+					virtual_gear_changed.emit(virtual_gear)
 		"status":
 			status = msg.get("devices", {})
 			trainer_fill = msg.get("fill", {})
@@ -316,6 +331,26 @@ func heart_rate() -> float:
 
 func trainer_controllable() -> bool:
 	return status.has("trainer") and status["trainer"].get("control", false) and status["trainer"].get("state", "") == "connected"
+
+## True ONLY when connected to a Zwift Click controller (Click v1 or Click v2 pods, including "Zwift SF2"),
+## or when --mock-zwift-gear=N is passed for testing.
+func has_zwift_click() -> bool:
+	if _mock_zwift_gear:
+		return true
+	if not bridge_alive:
+		return false
+	for role in ["controller", "controller2"]:
+		if status.has(role) and str(status[role].get("state", "")) == "connected":
+			var c_name := str(status[role].get("name", "")).to_lower()
+			if c_name.contains("click") or c_name.contains("sf2"):
+				return true
+	return false
+
+func shift_virtual_gear(delta: int) -> int:
+	var next := clampi(virtual_gear + delta, VIRTUAL_GEAR_MIN, VIRTUAL_GEAR_MAX)
+	virtual_gear = next
+	virtual_gear_changed.emit(virtual_gear)
+	return virtual_gear
 
 func _controller_button(id: String, down: bool) -> void:
 	controller_button.emit(id, down)

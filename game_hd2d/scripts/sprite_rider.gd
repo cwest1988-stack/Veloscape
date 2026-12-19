@@ -1363,6 +1363,13 @@ func _build_wheels_crisp(art: float) -> void:
 const CHAIN_FIT := {
 	"supersix_54": [0.0408, 0.1058, Vector2(0.0456, -0.1029), Vector2(0.0237, -0.1861), 0.0235],
 	"canyon_endurace": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"canyon_ultimate": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"canyon_aeroad": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"ribble_ultra_slr": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"ribble_ultra_road": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"specialized_tarmac_sl9": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"specialized_aethos_2": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
+	"specialized_roubaix": [0.0425, 0.1094, Vector2(0.0462, -0.1044), Vector2(0.0251, -0.1886), 0.0243],
 	"kinesis_aithein": [0.0433, 0.1117, Vector2(0.0465, -0.1046), Vector2(0.0243, -0.1926), 0.0249],
 	"rb_road": [0.0418, 0.1081, Vector2(0.0441, -0.1050), Vector2(0.0215, -0.1902), 0.0247],
 }

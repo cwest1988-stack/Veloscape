@@ -2,15 +2,20 @@ class_name CameraRig
 extends Camera3D
 ## Chase / first-person / side / drone cameras that follow the rider smoothly and never dip into terrain.
 
-enum Mode { CHASE, FIRST_PERSON, SIDE, DRONE }
+enum Mode { CHASE, FIRST_PERSON, SIDE, DRONE, CUSTOM }
 # Owner, 3 Dec 2026: "i want to keep it fixed to 2 angles so we can try and make it look like a pixel character by
 # style choices": the ride has two views, straight behind (CHASE) and square on to the rider's right side (SIDE, no
 # slow orbit any more: lock_side). First person and drone are still here (--camera=first|drone, the menu's drone) but
-# out of the C key / Camera button cycle.
+# out of the C key / Camera button cycle. CUSTOM allows placing & locking the camera anywhere via the bike computer.
 var lock_side := true
-const MODE_NAMES := ["Chase", "First person", "Side", "Drone"]
+const MODE_NAMES := ["Chase", "First person", "Side", "Drone", "Custom"]
 
 var mode := Mode.CHASE
+var custom_dist := 6.6
+var custom_height := 2.0
+var custom_side := 0.0
+var custom_yaw := 0.0       # degrees around rider: 0 = behind, +90 = right side, -90 = left side, 180 = front
+var custom_locked := false
 var zoom := 1.0
 var _pos := Vector3.ZERO
 var _look := Vector3.ZERO
@@ -208,9 +213,120 @@ func _ready() -> void:
 		add_child(_tilt_mi)
 
 func cycle() -> String:
+	if custom_locked:
+		return "Locked (Custom)"
 	mode = Mode.SIDE if mode == Mode.CHASE else Mode.CHASE
 	_inited = false
 	return MODE_NAMES[mode]
+
+
+func set_preset(preset: String) -> String:
+	if custom_locked and preset != "custom":
+		custom_locked = false
+	match preset:
+		"chase":
+			mode = Mode.CHASE
+		"side":
+			mode = Mode.SIDE
+		"custom":
+			if mode != Mode.CUSTOM:
+				snap_custom_from_current()
+			mode = Mode.CUSTOM
+	_inited = false
+	return MODE_NAMES[mode]
+
+
+func snap_custom_from_current() -> void:
+	if mode == Mode.SIDE:
+		custom_dist = 10.5
+		custom_height = 4.2
+		custom_side = 0.0
+		custom_yaw = 90.0
+	elif mode == Mode.DRONE:
+		custom_dist = 18.0
+		custom_height = 11.0
+		custom_side = 3.0
+		custom_yaw = 20.0
+	elif mode != Mode.CUSTOM:
+		custom_dist = 6.6
+		custom_height = 2.0
+		custom_side = 0.0
+		custom_yaw = 0.0
+	mode = Mode.CUSTOM
+
+
+func nudge_custom(action: String, scale := 1.0) -> bool:
+	if custom_locked:
+		return false
+	if mode != Mode.CUSTOM:
+		snap_custom_from_current()
+	match action:
+		"up":
+			custom_height = clampf(custom_height + 0.45 * scale, 0.7, 18.0)
+		"down":
+			custom_height = clampf(custom_height - 0.45 * scale, 0.7, 18.0)
+		"left":
+			custom_side = clampf(custom_side - 0.55 * scale, -10.0, 10.0)
+		"right":
+			custom_side = clampf(custom_side + 0.55 * scale, -10.0, 10.0)
+		"twist_left":
+			custom_yaw = wrapf(custom_yaw - 10.0 * scale, -180.0, 180.0)
+		"twist_right":
+			custom_yaw = wrapf(custom_yaw + 10.0 * scale, -180.0, 180.0)
+		"zoom_in":
+			custom_dist = clampf(custom_dist - 0.65 * scale, 2.2, 24.0)
+		"zoom_out":
+			custom_dist = clampf(custom_dist + 0.65 * scale, 2.2, 24.0)
+		_:
+			return false
+	return true
+
+
+func set_custom_locked(locked: bool) -> void:
+	if locked and mode != Mode.CUSTOM:
+		snap_custom_from_current()
+	custom_locked = locked
+
+
+func reset_custom() -> void:
+	custom_locked = false
+	custom_dist = 6.6
+	custom_height = 2.0
+	custom_side = 0.0
+	custom_yaw = 0.0
+	mode = Mode.CHASE
+	_inited = false
+
+
+func get_custom_state() -> Dictionary:
+	return {
+		"mode": MODE_NAMES[mode].to_lower(),
+		"dist": snappedf(custom_dist, 0.05),
+		"height": snappedf(custom_height, 0.05),
+		"side": snappedf(custom_side, 0.05),
+		"yaw": snappedf(custom_yaw, 0.5),
+		"locked": custom_locked,
+	}
+
+
+func apply_custom_state(d: Dictionary) -> void:
+	if d.is_empty():
+		return
+	custom_dist = clampf(float(d.get("dist", 6.6)), 2.2, 24.0)
+	custom_height = clampf(float(d.get("height", 2.0)), 0.7, 18.0)
+	custom_side = clampf(float(d.get("side", 0.0)), -10.0, 10.0)
+	custom_yaw = wrapf(float(d.get("yaw", 0.0)), -180.0, 180.0)
+	custom_locked = bool(d.get("locked", false))
+	var saved_mode := str(d.get("mode", "chase")).to_lower()
+	if custom_locked or saved_mode == "custom":
+		mode = Mode.CUSTOM
+		_inited = false
+	elif saved_mode == "side":
+		mode = Mode.SIDE
+		_inited = false
+	elif saved_mode == "chase":
+		mode = Mode.CHASE
+		_inited = false
 
 ## A journey moved the whole scene by d (journey.gd, at a section's cut): the camera's smoothing goes with it.
 func shift(d: Vector3) -> void:
@@ -288,6 +404,21 @@ func follow(rider_pos: Vector3, forward: Vector3, world: WorldData, dt: float) -
 			target = rider_pos - flat * 26.0 * zoom + right * 10.0 + Vector3.UP * 16.0 * zoom
 			look = rider_pos + flat * 20.0
 			rate = 1.6
+		Mode.CUSTOM:
+			if not _inited:
+				_dir = flat
+				_lift = rider_pos.y
+			var ang_c := _dir.signed_angle_to(flat, Vector3.UP)
+			_dir = _dir.rotated(Vector3.UP, ang_c * (1.0 - exp(-CHASE_TURN * dt))).normalized()
+			_lift = lerpf(_lift, rider_pos.y, 1.0 - exp(-6.0 * dt))
+			var base_c := Vector3(rider_pos.x, _lift, rider_pos.z)
+			# Orbit ray around rider: 0 deg = behind (-_dir), +90 deg = right side, 180 deg = front
+			var orbit_dir := (-_dir).rotated(Vector3.UP, deg_to_rad(custom_yaw)).normalized()
+			var view_fwd := (-orbit_dir).normalized()
+			var view_right := view_fwd.cross(Vector3.UP).normalized()
+			target = base_c + orbit_dir * (custom_dist * zoom) + view_right * custom_side + Vector3.UP * custom_height
+			look = base_c + view_right * (custom_side * 0.65) + Vector3.UP * 0.95
+			rate = 12.0
 	if not _inited:
 		_pos = target
 		_look = look

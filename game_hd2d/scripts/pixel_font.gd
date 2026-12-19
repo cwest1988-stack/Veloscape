@@ -373,9 +373,99 @@ const ICONS := {
 		"##..#.#",
 		"##....#",
 	],
+	"twist_l": [
+		"..####.",
+		".##..##",
+		"###...#",
+		"##....#",
+		"......#",
+		".#...##",
+		"..####.",
+	],
+	"twist_r": [
+		".####..",
+		"##..##.",
+		"#...###",
+		"#....##",
+		"#......",
+		"##...#.",
+		".####..",
+	],
+	"lock": [
+		"..###..",
+		".#...#.",
+		".#...#.",
+		"#######",
+		"###.###",
+		"###.###",
+		"#######",
+	],
+	"unlock": [
+		"..###..",
+		".#...#.",
+		".#.....",
+		"#######",
+		"###.###",
+		"###.###",
+		"#######",
+	],
 }
 
-static var _ui_font_cache: FontFile = null
+static var _ui_var_cache: FontVariation = null
+static var _bitmap_font_cache: FontFile = null
+static var _ttf_cache := {}
+
+
+static func _style() -> String:
+	return str(Settings.ui_font) if Settings != null else "oxanium"
+
+
+static func _load_ttf(file: String, pixel := true, crisp_aa := false) -> FontFile:
+	var key := "%s|%s|%s" % [file, str(pixel), str(crisp_aa)]
+	if _ttf_cache.has(key):
+		return _ttf_cache[key]
+	var path := "res://fonts/" + file
+	var ff: FontFile = null
+	if ResourceLoader.exists(path):
+		var loaded = load(path)
+		if loaded is FontFile:
+			ff = (loaded as FontFile).duplicate() as FontFile
+	if ff == null and FileAccess.file_exists(path):
+		ff = FontFile.new()
+		if ff.load_dynamic_font(path) != OK:
+			ff = null
+	if ff != null and pixel:
+		ff.antialiasing = TextServer.FONT_ANTIALIASING_NONE if crisp_aa else TextServer.FONT_ANTIALIASING_GRAY
+		ff.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+		ff.hinting = TextServer.HINTING_NONE
+		ff.generate_mipmaps = false
+	if ff != null:
+		_ttf_cache[key] = ff
+	return ff
+
+
+static func _draw_font(big: bool) -> Font:
+	match _style():
+		"jersey15":
+			return _load_ttf("Jersey15-Regular.ttf", true, true)
+		"oxanium":
+			return _load_ttf("Oxanium-Bold.ttf" if big else "Oxanium-SemiBold.ttf", false, false)
+		"clean":
+			return HudKit.num() if big else HudKit.bold()
+		_:
+			return null
+
+
+static func _font_size_for(px: float, big: bool) -> int:
+	match _style():
+		"jersey15":
+			return maxi(15, int(round(px * (12.5 if big else 11.5))))
+		"oxanium":
+			return maxi(11, int(round(px * (10.5 if big else 8.8))))
+		"clean":
+			return maxi(11, int(round(px * (11.5 if big else 8.0))))
+		_:
+			return maxi(14, int(round(px * 10.0)))
 
 
 static func _glyph(ch: String, big: bool) -> Array:
@@ -400,10 +490,13 @@ static func glyph_height(big: bool) -> int:
 	return BIG_H if big else SMALL_H
 
 
-## Exact pixel width of a string at integer pixel scale `px`.
+## Exact pixel width of a string in the active typeface at scale `px`.
 static func measure(text: String, px: float, big := false) -> float:
 	if text.is_empty():
 		return 0.0
+	var f := _draw_font(big)
+	if f != null:
+		return f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_size_for(px, big)).x
 	var total := 0
 	for i in text.length():
 		var g := _glyph(text[i], big)
@@ -424,7 +517,7 @@ static func fit(text: String, px: float, max_w: float, big := false) -> String:
 	return s + ".."
 
 
-## Draws crisp integer-pixel bitmap text on any CanvasItem.
+## Draws text on any CanvasItem using the active typeface (or classic 5x7/6x8 bitmap in "classic" mode).
 ## `pos` is the TOP-LEFT of the bounding box (or the left edge of `max_w` when CENTER/RIGHT aligned).
 static func draw(
 	ci: CanvasItem,
@@ -439,18 +532,39 @@ static func draw(
 ) -> float:
 	if text.is_empty():
 		return 0.0
+	var f := _draw_font(big)
+	if f != null:
+		var fs := _font_size_for(px, big)
+		var w := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs).x
+		var x := pos.x
+		if max_w > 0.0:
+			if align == HORIZONTAL_ALIGNMENT_RIGHT:
+				x = pos.x + max_w - w
+			elif align == HORIZONTAL_ALIGNMENT_CENTER:
+				x = pos.x + (max_w - w) * 0.5
+		x = roundf(x)
+		var target_h := float(glyph_height(big)) * px
+		var cap_k := 0.80 if _style() == "jersey15" else 0.76
+		var cap_h := f.get_ascent(fs) * cap_k
+		var base_y := roundf(pos.y + (target_h + cap_h) * 0.5)
+		if shadow.a > 0.01:
+			var sh := maxf(1.0, roundf(px))
+			ci.draw_string(f, Vector2(x + sh, base_y + sh), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, shadow)
+		ci.draw_string(f, Vector2(x, base_y), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fs, col)
+		return w
+
+	# Classic 5x7 / 6x8 pure integer-pixel bitmap renderer
 	var s := px
-	var w := measure(text, s, big)
-	var x := pos.x
+	var bw := measure(text, s, big)
+	var bx := pos.x
 	if max_w > 0.0:
 		if align == HORIZONTAL_ALIGNMENT_RIGHT:
-			x = pos.x + max_w - w
+			bx = pos.x + max_w - bw
 		elif align == HORIZONTAL_ALIGNMENT_CENTER:
-			x = pos.x + (max_w - w) * 0.5
-	x = roundf(x)
-	var y := roundf(pos.y)
+			bx = pos.x + (max_w - bw) * 0.5
+	bx = roundf(bx)
+	var by := roundf(pos.y)
 	var base_h := glyph_height(big)
-
 	for i in text.length():
 		var g := _glyph(text[i], big)
 		if g.is_empty():
@@ -467,14 +581,14 @@ static func draw(
 					run_start = c
 				elif not on and run_start >= 0:
 					var rw := float(c - run_start) * s
-					var rx := x + float(run_start) * s
-					var ry := y + y_off + float(row) * s
+					var rx := bx + float(run_start) * s
+					var ry := by + y_off + float(row) * s
 					if shadow.a > 0.01:
 						ci.draw_rect(Rect2(rx + s, ry + s, rw, s), shadow)
 					ci.draw_rect(Rect2(rx, ry, rw, s), col)
 					run_start = -1
-		x += float(gw + 1) * s
-	return w
+		bx += float(gw + 1) * s
+	return bw
 
 
 ## Draws a crisp pixel-art icon centered inside `rect` (or at top-left `pos`).
@@ -503,11 +617,9 @@ static func draw_icon_centered(ci: CanvasItem, icon_name: String, rect: Rect2, p
 				run_start = -1
 
 
-## Builds a cached native Godot bitmap FontFile from SMALL_GLYPHS (at 2x crisp pixel scale = 14px)
-## so Godot Labels and Buttons inside pixel-art modals share the exact same crisp bitmap font!
-static func ui_font() -> FontFile:
-	if _ui_font_cache != null:
-		return _ui_font_cache
+static func _classic_bitmap_font() -> FontFile:
+	if _bitmap_font_cache != null:
+		return _bitmap_font_cache
 	var ff := FontFile.new()
 	ff.antialiasing = TextServer.FONT_ANTIALIASING_NONE
 	ff.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
@@ -515,7 +627,6 @@ static func ui_font() -> FontFile:
 	ff.generate_mipmaps = false
 	ff.fixed_size = 14
 	ff.fixed_size_scale_mode = TextServer.FIXED_SIZE_SCALE_INTEGER_ONLY
-
 	var keys: Array = SMALL_GLYPHS.keys()
 	var scale_px := 2
 	var cell_w := 6 * scale_px + 2
@@ -524,12 +635,10 @@ static func ui_font() -> FontFile:
 	var rows := ceili(float(keys.size()) / float(cols))
 	var atlas := Image.create(cols * cell_w, rows * cell_h, false, Image.FORMAT_RGBA8)
 	atlas.fill(Color(1, 1, 1, 0))
-
 	var sz_key := Vector2i(14, 0)
 	ff.set_cache_ascent(0, 14, 12.0)
 	ff.set_cache_descent(0, 14, 3.0)
 	ff.set_cache_scale(0, 14, 1.0)
-
 	for idx in keys.size():
 		var ch: String = keys[idx]
 		var g: Array = SMALL_GLYPHS[ch]
@@ -550,7 +659,33 @@ static func ui_font() -> FontFile:
 		ff.set_glyph_size(0, sz_key, code, Vector2(float(gw * scale_px), float(gh * scale_px)))
 		ff.set_glyph_uv_rect(0, sz_key, code, Rect2(gx, gy, gw * scale_px, gh * scale_px))
 		ff.set_glyph_texture_idx(0, sz_key, code, 0)
-
 	ff.set_texture_image(0, sz_key, 0, atlas)
-	_ui_font_cache = ff
-	return _ui_font_cache
+	_bitmap_font_cache = ff
+	return _bitmap_font_cache
+
+
+static func _configure_ui_var(fv: FontVariation) -> void:
+	match _style():
+		"jersey15":
+			var jf := _load_ttf("Jersey15-Regular.ttf", true, true)
+			fv.base_font = jf if jf != null else _classic_bitmap_font()
+		"oxanium":
+			var of := _load_ttf("Oxanium-Bold.ttf", false, false)
+			fv.base_font = of if of != null else _classic_bitmap_font()
+		"clean":
+			fv.base_font = HudKit.bold()
+		_:
+			fv.base_font = _classic_bitmap_font()
+
+
+static func apply_font_choice() -> void:
+	if _ui_var_cache != null:
+		_configure_ui_var(_ui_var_cache)
+
+
+## Persistent FontVariation used by Godot Labels & Buttons inside pixel modals; updates live!
+static func ui_font() -> Font:
+	if _ui_var_cache == null:
+		_ui_var_cache = FontVariation.new()
+		_configure_ui_var(_ui_var_cache)
+	return _ui_var_cache

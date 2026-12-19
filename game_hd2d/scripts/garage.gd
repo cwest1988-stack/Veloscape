@@ -8,7 +8,7 @@ extends Control
 signal changed
 
 const RIDERS := [["pixel_m", "Pixel man"], ["pixel_f", "Pixel woman"]]
-const BIKES := [["rb_road", "Basic Steel Bike"], ["supersix_54", "Cannondale"], ["canyon_endurace", "Canyon Endurace"], ["kinesis_aithein", "Kinesis Aithein"], ["wilier", "Wilier"], ["gif_road", "Classic Heritage"]]
+const BIKES := [["rb_road", "Basic Steel Bike"], ["supersix_54", "Cannondale"], ["canyon_endurace", "Canyon Endurace"], ["canyon_ultimate", "Canyon Ultimate"], ["canyon_aeroad", "Canyon Aeroad"], ["ribble_ultra_road", "Ribble Ultra-Road"], ["ribble_ultra_slr", "Ribble Ultra SL R"], ["specialized_roubaix", "Specialized Roubaix"], ["specialized_aethos_2", "Specialized Aethos 2"], ["specialized_tarmac_sl9", "Specialized Tarmac SL9"], ["kinesis_aithein", "Kinesis Aithein"], ["wilier", "Wilier"], ["gif_road", "Classic Heritage"]]
 const JERSEYS := ["blue", "red", "navy", "yellow", "green", "black", "white", "orange", "purple"]
 const SKINS := ["auto", "pale", "light", "medium", "olive", "tan", "brown", "dark"]
 const HAIRS := ["brown", "black", "blonde", "auburn", "grey", "white"]

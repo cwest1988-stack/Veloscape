@@ -233,7 +233,7 @@ func _update_coin_hud() -> void:
 
 func _ready() -> void:
 	if not Array(OS.get_cmdline_user_args()).any(func(arg): return arg.begins_with("--kit=")):
-		ProgressionProfile.apply_loadout()
+		ProgressionProfile.enforce_owned_settings()
 	for a in OS.get_cmdline_user_args():
 		var kv: PackedStringArray = a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
@@ -327,7 +327,10 @@ func _ready() -> void:
 	coin_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	coin_label.add_theme_constant_override("outline_size", 6)
 	hud.add_child(coin_label)
-	hud.camera_pressed.connect(func(): hud.toast("Camera: " + cam.cycle(), 1.5))
+	hud.camera_pressed.connect(func():
+		hud.toast("Camera: " + cam.cycle(), 1.5)
+		hud.sync_camera_info(cam.get_custom_state(), true))
+	hud.camera_action.connect(_on_camera_action)
 	hud.pause_pressed.connect(_toggle_pause)
 	hud.devices_pressed.connect(_open_devices)
 	hud.end_pressed.connect(_end_ride)
@@ -917,6 +920,8 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	gear_trim = 0.0
+	if not Devices._mock_zwift_gear:
+		Devices.virtual_gear = 12
 	_hill_seen = {}
 	_trainer_grade = 0.0
 	if pigeons != null:
@@ -1002,11 +1007,30 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	_wk_done_notified = false
 	_in_climb = null
 	cam.mode = CameraRig.Mode.CHASE
-	match args.get("camera", ""):
-		"first": cam.mode = CameraRig.Mode.FIRST_PERSON
-		"side": cam.mode = CameraRig.Mode.SIDE
-		"drone": cam.mode = CameraRig.Mode.DRONE
+	var cam_arg := str(args.get("camera", ""))
+	if cam_arg.begins_with("custom:"):
+		var parts := cam_arg.trim_prefix("custom:").split(",")
+		cam.apply_custom_state({
+			"dist": float(parts[0]) if parts.size() > 0 else 6.6,
+			"height": float(parts[1]) if parts.size() > 1 else 2.0,
+			"side": float(parts[2]) if parts.size() > 2 else 0.0,
+			"yaw": float(parts[3]) if parts.size() > 3 else 0.0,
+			"locked": (parts[4] == "1" or parts[4] == "true") if parts.size() > 4 else true,
+		})
+		cam.mode = CameraRig.Mode.CUSTOM
+	elif cam_arg == "":
+		var saved_cam: Dictionary = hud.computer.saved_camera_state() if hud != null and hud.computer != null else {}
+		if not saved_cam.is_empty():
+			cam.apply_custom_state(saved_cam)
+	else:
+		cam.custom_locked = false
+		match cam_arg:
+			"first": cam.mode = CameraRig.Mode.FIRST_PERSON
+			"side": cam.mode = CameraRig.Mode.SIDE
+			"drone": cam.mode = CameraRig.Mode.DRONE
 	cam._inited = false
+	if hud != null:
+		hud.sync_camera_info(cam.get_custom_state(), false)
 	menu.visible = false
 	summary.visible = false
 	hud.visible = false
@@ -1105,6 +1129,7 @@ func _begin_riding() -> void:
 	match str(args.get("hud-open", "")):   # testing
 		"settings": hud.toggle_settings()
 		"trainer": hud.toggle_trainer()
+		"camera": hud.toggle_camera_panel()
 
 func _process(dt: float) -> void:
 	if jr != null:
@@ -1846,6 +1871,8 @@ func _apply_season() -> void:
 ## furniture.gd's bales).
 func _season_world() -> void:
 	SkyEnv.season = _season
+	if weather != null:
+		weather.call("set_season", _season)
 	if sky != null and sky.sun != null:
 		_sky_time()
 	for n in get_tree().get_nodes_in_group("hd_seasonal"):
@@ -2282,7 +2309,7 @@ func _place_ghosts(dt: float) -> void:
 		var flat: Vector3 = pose["flat_forward"]
 		var right := flat.cross(Vector3.UP)
 		var hw: float = pose["half_width"]
-		var off := clampf(hw * 0.45 - float(GHOST_LANES[i]), -(hw - 0.35), hw - 0.35) * side
+		var off := clampf(hw * WorldData.LANE - float(GHOST_LANES[i]), -(hw - 0.35), hw - 0.35) * side
 		var pos: Vector3 = pose["pos"] + right * off + Vector3(0, 0.03, 0)
 		g.global_position = pos
 		g.look_at(pos + fwd, Vector3.UP)
@@ -2649,6 +2676,9 @@ func _nudge(sign: float, big: bool) -> void:
 		hud.toast("Intensity %d%%" % roundi(workout.intensity * 100.0), 1.2)
 	elif trainer_mode == "ERG":
 		erg_watts = clampf(erg_watts + (25.0 if big else 5.0) * sign, 80.0, 400.0)
+	elif Devices.has_zwift_click():
+		var g := Devices.shift_virtual_gear(1 if sign > 0.0 else -1)
+		gear_trim = clampf(float(g - 12) * 0.005, -0.055, 0.06)
 	elif Devices.trainer_controllable():
 		gear_trim = clampf(gear_trim + 0.005 * sign, -0.04, 0.04)
 		hud.toast(("Resistance %+.1f%%" % (gear_trim * 100.0)) if absf(gear_trim) > 0.0001 else "Resistance: as the road", 1.2)
@@ -2708,6 +2738,7 @@ func _input(event: InputEvent) -> void:
 			hud.toggle_trainer()
 		JOY_BUTTON_Y:
 			hud.toast("Camera: " + cam.cycle(), 1.5)
+			hud.sync_camera_info(cam.get_custom_state(), true)
 		JOY_BUTTON_BACK:
 			hud.toggle_settings()
 		JOY_BUTTON_RIGHT_SHOULDER:
@@ -2748,6 +2779,7 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.cycle_map_zoom()
 			KEY_C:
 				hud.toast("Camera: " + cam.cycle(), 1.5)
+				hud.sync_camera_info(cam.get_custom_state(), true)
 			KEY_P:
 				hud.profile.window_m = 0.0 if hud.profile.window_m > 0.0 else 5000.0
 			KEY_F:
@@ -2840,3 +2872,28 @@ func _shot(path: String, quit := true) -> void:
 	if quit:
 		Devices.stop_bridge()
 		get_tree().quit()
+
+
+func _on_camera_action(action: String, scale: float) -> void:
+	if cam == null:
+		return
+	if action.begins_with("preset:"):
+		var nm := cam.set_preset(action.trim_prefix("preset:"))
+		hud.sync_camera_info(cam.get_custom_state(), true)
+		hud.toast("Camera: " + nm, 1.4)
+		return
+	match action:
+		"toggle_lock":
+			var now_locked := not cam.custom_locked
+			cam.set_custom_locked(now_locked)
+			hud.sync_camera_info(cam.get_custom_state(), true)
+			hud.toast("Camera LOCKED" if now_locked else "Camera unlocked", 1.6)
+		"reset":
+			cam.reset_custom()
+			hud.sync_camera_info(cam.get_custom_state(), true)
+			hud.toast("Camera reset to Chase", 1.5)
+		_:
+			if not cam.nudge_custom(action, scale):
+				hud.toast("Camera locked — unlock to move", 1.4)
+			else:
+				hud.sync_camera_info(cam.get_custom_state(), true)

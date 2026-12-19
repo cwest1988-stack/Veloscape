@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // Railway bridge abutments and end walls (rail_bridges.gd): a 1.8 m brick tile (the house kit's dark
 // Victorian brick) projected in world space along the wall's own face, turned to Staffordshire blue
 // engineering brick on most bridges (`blue`), with soot and water staining running down from under the
@@ -56,6 +58,11 @@ void fragment() {
 		col = mix(col, col * vec3(0.7, 1.0, 0.55), alg * 0.5);
 		float salt = smoothstep(0.86, 0.95, texture(noise_tex, vec2(u * 0.05 + fract(uo * 0.05), v_world.y * 0.08) + 7.1).r);
 		col = mix(col, vec3(0.5, 0.5, 0.48), salt * 0.25 * smoothstep(0.5, 2.5, below));
+	}
+	float rb_wk = winter_snow_factor(season);
+	if (rb_wk > 0.001 && n.y > 0.55) {
+		float rb_sn = ws_top_mask(v_world, n.y, 0.55, 0.80, season) * 0.92;
+		col = mix(col, ws_snow_color(v_world, n.y), rb_sn);
 	}
 	ALBEDO = col;
 	ROUGHNESS = 0.9;

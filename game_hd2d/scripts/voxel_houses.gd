@@ -26,9 +26,10 @@ const SETS := {
 }
 const CELL_ROW := 60.0
 const CELL_HOUSE := 14.0
-const CACHE_V := 4  # Position-only shadow mesh + UV2 window cluster IDs.
+const CACHE_V := 8  # Position-only shadow mesh (matched surface count) + UV2 window cluster IDs + exact eave-edge Christmas lights.
 const PNG_V := 5    # Day/night window PNG atlas version (independent of geometry cache).
 const VOXEL_SHADER := preload("res://shaders/voxel_house.gdshader")
+const XMAS_LIGHTS_SHADER := preload("res://shaders/xmas_lights.gdshader")
 const CELL_PX := 160
 const KIND_NONE := 0
 const KIND_WIN := 1
@@ -38,6 +39,7 @@ const KIND_SHOP := 4
 
 static var _cache := {}
 static var _mat_cache := {}                # glb path -> {"mat": ShaderMaterial, "cell_kinds": Dictionary}
+static var _xmas_mat: ShaderMaterial = null
 static var _canon_loaded := false
 static var _canon_dark_win: Image = null   # Canonical 32x32 unlit reflective window sprite
 static var _canon_lit_glow: Image = null   # Canonical 32x32 warm 4-pane night glow sprite
@@ -247,11 +249,20 @@ static func _house(path: String, card: Dictionary) -> ArrayMesh:
 	if shmat != null and m.get_surface_count() > 0:
 		m.surface_set_material(0, shmat)
 	for si in m.get_surface_count():
+		if m.surface_get_name(si) == "xmas_lights":
+			m.surface_set_material(si, _get_xmas_mat())
+			continue
 		var mat := m.surface_get_material(si) as BaseMaterial3D
 		if mat != null:
 			mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS_ANISOTROPIC
 	_cache[key] = m
 	return m
+
+static func _get_xmas_mat() -> ShaderMaterial:
+	if _xmas_mat == null:
+		_xmas_mat = ShaderMaterial.new()
+		_xmas_mat.shader = XMAS_LIGHTS_SHADER
+	return _xmas_mat
 
 static func _load_cached_material(path: String, day_png: String, glow_png: String) -> ShaderMaterial:
 	if _mat_cache.has(path):
@@ -281,6 +292,7 @@ static func _build_material_for_path(path: String, src: ArrayMesh, day_png: Stri
 static func _lod_mesh(src: ArrayMesh, t: Transform3D, cell_kinds: Dictionary, strip_mat0: bool) -> ArrayMesh:
 	var im := ImporterMesh.new()
 	var nb := t.basis.inverse().transposed()
+	var xmas_arr: Array = []
 	for si in src.get_surface_count():
 		var arr := src.surface_get_arrays(si)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -295,13 +307,171 @@ static func _lod_mesh(src: ArrayMesh, t: Transform3D, cell_kinds: Dictionary, st
 		arr[Mesh.ARRAY_TANGENT] = null
 		if si == 0 and not cell_kinds.is_empty() and arr[Mesh.ARRAY_TEX_UV] != null:
 			arr[Mesh.ARRAY_TEX_UV2] = _assign_window_uv2(v, arr[Mesh.ARRAY_TEX_UV], arr[Mesh.ARRAY_INDEX], cell_kinds)
+		if si == 0 and arr[Mesh.ARRAY_NORMAL] != null:
+			xmas_arr = _build_xmas_lights_arrays(v, arr[Mesh.ARRAY_NORMAL], arr[Mesh.ARRAY_INDEX])
 		var out_mat: Material = null if (si == 0 and strip_mat0) else src.surface_get_material(si)
 		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, out_mat)
 	im.generate_lods(25.0, 60.0, [])
 	var model := im.get_mesh()
 	if not Settings.lite:
 		model.shadow_mesh = _shadow_mesh(im)
+	if not xmas_arr.is_empty():
+		var xi := model.get_surface_count()
+		model.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, xmas_arr)
+		model.surface_set_name(xi, "xmas_lights")
+		model.surface_set_material(xi, _get_xmas_mat())
+		if model.shadow_mesh != null:
+			# Godot 4 requires shadow_mesh to have the same surface count as model; add a zero-area dummy surface so bulbs cast no shadow.
+			var empty_arr := []
+			empty_arr.resize(Mesh.ARRAY_MAX)
+			empty_arr[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3.ZERO, Vector3.ZERO])
+			empty_arr[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
+			model.shadow_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, empty_arr)
 	return model
+
+## Build a lightweight 3D pixel-bulb surface strung strictly along the house's exact front roofline eaves
+## and porch canopy edges (interpolated directly along real horizontal roof edges so bulbs span entire
+## greedy-meshed terraces cleanly and can never float above roofs).
+static func _build_xmas_lights_arrays(v: PackedVector3Array, n: PackedVector3Array, idx) -> Array:
+	var tri_count: int = (idx.size() / 3) if idx != null else (v.size() / 3)
+	if tri_count == 0:
+		return []
+	var max_y := 0.0
+	var min_x := 1e9
+	var max_x := -1e9
+	for p in v:
+		if p.y >= 2.2:
+			max_y = maxf(max_y, p.y)
+			min_x = minf(min_x, p.x)
+			max_x = maxf(max_x, p.x)
+	if max_y < 3.0 or (max_x - min_x) < 2.0:
+		return []
+	var step_x := 0.30
+	var main_min_y := 3.6 if max_y >= 5.8 else 2.30
+	var main_max_y := max_y - 0.45
+	# Sample every horizontal edge of every upward-facing roof triangle across ALL X bins it spans.
+	# Each entry stores an exact coupled Vector2(y, z) point directly on a real roof edge!
+	var tier0 := {}  # bin -> Vector2(eave_y, front_z)
+	var tier1 := {}  # bin -> Vector2(porch_y, front_z)
+	for t in tri_count:
+		var i0: int = idx[t * 3] if idx != null else t * 3
+		var i1: int = idx[t * 3 + 1] if idx != null else t * 3 + 1
+		var i2: int = idx[t * 3 + 2] if idx != null else t * 3 + 2
+		var ny := (n[i0].y + n[i1].y + n[i2].y) / 3.0
+		if ny < 0.45:
+			continue
+		var pts := [v[i0], v[i1], v[i2]]
+		for e in 3:
+			var a: Vector3 = pts[e]
+			var b: Vector3 = pts[(e + 1) % 3]
+			if absf(a.y - b.y) > 0.18:
+				continue
+			var ey := 0.5 * (a.y + b.y)
+			if ey < 2.25 or ey > main_max_y:
+				continue
+			var dx := absf(b.x - a.x)
+			if dx < 0.12:
+				continue
+			var bx0 := int(floor(minf(a.x, b.x) / step_x))
+			var bx1 := int(floor(maxf(a.x, b.x) / step_x))
+			for bx in range(bx0, bx1 + 1):
+				var px := (float(bx) + 0.5) * step_x
+				var u := clampf((px - a.x) / (b.x - a.x), 0.0, 1.0)
+				var py := lerpf(a.y, b.y, u)
+				var pz := lerpf(a.z, b.z, u)
+				if py >= main_min_y:
+					if not tier0.has(bx):
+						tier0[bx] = Vector2(py, pz)
+					else:
+						var cur: Vector2 = tier0[bx]
+						# Prefer frontmost roof edge (largest Z); break ties by lowest eave height
+						if pz > cur.y + 0.06 or (absf(pz - cur.y) <= 0.06 and py < cur.x):
+							tier0[bx] = Vector2(py, pz)
+				elif py <= 3.55:
+					if not tier1.has(bx):
+						tier1[bx] = Vector2(py, pz)
+					else:
+						var cur1: Vector2 = tier1[bx]
+						if pz > cur1.y + 0.06 or (absf(pz - cur1.y) <= 0.06 and py < cur1.x):
+							tier1[bx] = Vector2(py, pz)
+	if tier0.size() < 4:
+		return []
+	# Find the front eave line reference Z and Y (75th-percentile frontmost Z, median Y among front bins)
+	var zs: Array = []
+	for k in tier0.keys():
+		zs.append((tier0[k] as Vector2).y)
+	zs.sort()
+	var front_z: float = zs[int(zs.size() * 0.75)]
+	var ys: Array = []
+	for k in tier0.keys():
+		var pt: Vector2 = tier0[k]
+		if pt.y >= front_z - 0.8:
+			ys.append(pt.x)
+	if ys.is_empty():
+		return []
+	ys.sort()
+	var eave_y_ref: float = ys[int(ys.size() * 0.5)]
+	var bv := PackedVector3Array()
+	var bn := PackedVector3Array()
+	var bc := PackedColorArray()
+	var bi := PackedInt32Array()
+	var bulb_idx := 0
+	var keys0: Array = tier0.keys()
+	keys0.sort()
+	for k in keys0:
+		var pt: Vector2 = tier0[k]
+		# Keep only true front eave line (exclude chimneys/upper roof steps & rear extensions)
+		if pt.y < front_z - 1.2 or absf(pt.x - eave_y_ref) > 1.1:
+			continue
+		if not tier0.has(int(k) - 1) and not tier0.has(int(k) + 1):
+			continue
+		var px := (float(int(k)) + 0.5) * step_x
+		var sag := 0.055 * absf(sin(px * 1.65))
+		var pos := Vector3(px, pt.x - 0.05 - sag, pt.y + 0.09)
+		_append_bulb_box(bv, bn, bc, bi, pos, 0.058, bulb_idx, 0.0)
+		bulb_idx += 1
+	var keys1: Array = tier1.keys()
+	keys1.sort()
+	for k in keys1:
+		var pt1: Vector2 = tier1[k]
+		if pt1.y < front_z + 0.10:
+			continue
+		if not tier1.has(int(k) - 1) and not tier1.has(int(k) + 1):
+			continue
+		var px1 := (float(int(k)) + 0.5) * step_x
+		var sag1 := 0.04 * absf(sin(px1 * 2.0))
+		var pos1 := Vector3(px1, pt1.x - 0.045 - sag1, pt1.y + 0.085)
+		_append_bulb_box(bv, bn, bc, bi, pos1, 0.052, bulb_idx, 1.0)
+		bulb_idx += 1
+	if bv.is_empty():
+		return []
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = bv
+	arr[Mesh.ARRAY_NORMAL] = bn
+	arr[Mesh.ARRAY_COLOR] = bc
+	arr[Mesh.ARRAY_INDEX] = bi
+	return arr
+
+static func _append_bulb_box(bv: PackedVector3Array, bn: PackedVector3Array, bc: PackedColorArray, bi: PackedInt32Array, c: Vector3, hs: float, id: int, tier: float) -> void:
+	var col := Color(float(id % 256) / 255.0, tier, fposmod(sin(float(id) * 12.9898 + 3.1) * 43758.5453, 1.0), 1.0)
+	var faces := [
+		[Vector3(0, 0, 1),  Vector3(-hs, -hs, hs),  Vector3(hs, -hs, hs),  Vector3(hs, hs, hs),  Vector3(-hs, hs, hs)],
+		[Vector3(0, 0, -1), Vector3(hs, -hs, -hs),  Vector3(-hs, -hs, -hs), Vector3(-hs, hs, -hs), Vector3(hs, hs, -hs)],
+		[Vector3(1, 0, 0),  Vector3(hs, -hs, hs),   Vector3(hs, -hs, -hs), Vector3(hs, hs, -hs), Vector3(hs, hs, hs)],
+		[Vector3(-1, 0, 0), Vector3(-hs, -hs, -hs), Vector3(-hs, -hs, hs), Vector3(-hs, hs, hs), Vector3(-hs, hs, -hs)],
+		[Vector3(0, 1, 0),  Vector3(-hs, hs, hs),   Vector3(hs, hs, hs),   Vector3(hs, hs, -hs), Vector3(-hs, hs, -hs)],
+		[Vector3(0, -1, 0), Vector3(-hs, -hs, -hs), Vector3(hs, -hs, -hs), Vector3(hs, -hs, hs), Vector3(-hs, -hs, hs)],
+	]
+	for f in faces:
+		var base := bv.size()
+		var nrm: Vector3 = f[0]
+		for k in range(1, 5):
+			bv.append(c + (f[k] as Vector3))
+			bn.append(nrm)
+			bc.append(col)
+		bi.append(base); bi.append(base + 1); bi.append(base + 2)
+		bi.append(base); bi.append(base + 2); bi.append(base + 3)
 
 static func _to_rgba8(tex: Texture2D) -> Image:
 	if tex == null:

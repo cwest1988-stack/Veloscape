@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // HD-2D pixel hedgerows (owner, 29 Nov 2026: "i want the exact same pixel style heges and walls. make them", with
 // the overgrown hawthorn / hazel lane of reference picture 11). scripts/hedge_rows.gd builds, per run of hedge:
 //   body   the swept hedge (CUSTOM0.z = -1): UV = metres along the run / round its arch, read on the art's texel
@@ -310,6 +311,27 @@ void fragment() {
 	// the hedge's foot is in its own shade (cheap occlusion), in whole steps
 	if (body) {
 		col *= v_h < 0.12 ? 0.62 : (v_h < 0.3 ? 0.82 : 1.0);
+	}
+	// Winter snow cap along the top of hedgerows and frosted top shoots/plants
+	float h_wk = winter_snow_factor(season);
+	if (h_wk > 0.001 && cls != C_HOLE && cls != C_OUTLINE) {
+		vec3 wn_h = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float h_sn = 0.0;
+		if (body) {
+			float top_s = smoothstep(0.30, 0.72, wn_h.y) * smoothstep(0.42, 0.78, v_h);
+			float drift_s = smoothstep(0.22, 0.70, crnd + (v_h - 0.5) * 0.5);
+			h_sn = h_wk * clamp(top_s * 0.94 + smoothstep(0.72, 0.94, v_h) * drift_s * 0.85, 0.0, 0.94);
+		} else {
+			bool is_foot_plant = v_kind >= K_GRASS - 0.5 && v_kind < K_FLOWERS + 0.5;
+			if (is_foot_plant) {
+				h_sn = h_wk * smoothstep(0.35, 0.85, UV2.x) * 0.78;
+			} else {
+				h_sn = h_wk * smoothstep(0.50, 0.82, v_h) * smoothstep(0.25, 0.75, UV2.x) * 0.88;
+			}
+		}
+		if (h_sn > 0.001) {
+			col = mix(col, ws_snow_color(v_world, max(wn_h.y, 0.65)), h_sn);
+		}
 	}
 	ALBEDO = col;
 	ROUGHNESS = 1.0;

@@ -259,7 +259,8 @@ func _place_cones() -> void:
 		# centre; a line of cones on the rider's side needs 0.75 m clear of that, else it goes in the
 		# other lane.
 		var hw0: float = world.pose_at(s)["half_width"]
-		var line_out := WorldData.LANE * hw0 + clampf(0.33 * hw0, 0.0, WorldData.LINE_ROOM)
+		var r_out0 := minf(clampf(0.33 * hw0, 0.0, WorldData.LINE_ROOM), maxf((1.0 - WorldData.LANE) * hw0 - WorldData.LINE_KERB_GAP, 0.0))
+		var line_out := WorldData.LANE * hw0 + r_out0
 		if side == world.lane_side and hw0 - 0.45 < line_out + 0.75:
 			side = -side
 		var n := 4 + int(_h(s, 2.0) * 5.0)
@@ -272,7 +273,8 @@ func _place_cones() -> void:
 			var right := fwd.cross(Vector3.UP)
 			var hw: float = pose["half_width"]
 			var off := hw - 0.35 - 0.1 * _h(si, 5.0)
-			if side == world.lane_side and off < WorldData.LANE * hw + clampf(0.33 * hw, 0.0, WorldData.LINE_ROOM) + 0.75:
+			var r_out := minf(clampf(0.33 * hw, 0.0, WorldData.LINE_ROOM), maxf((1.0 - WorldData.LANE) * hw - WorldData.LINE_KERB_GAP, 0.0))
+			if side == world.lane_side and off < WorldData.LANE * hw + r_out + 0.75:
 				continue                      # (the road narrows along the line: this one would be in the way)
 			var p: Vector3 = pose["pos"] + right * side * off
 			if not _free_spot(si, p):

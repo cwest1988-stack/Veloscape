@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // HD-2D: verge and roadside-field grass and weeds (scripts/hd_grass.gd; owner, 29 Nov 2026: "fill it with 3d pixel
 // grass and weeds", "all road side fields and verges 3d grass"). One cut-out pixel-art cell per instance from
 // grass_atlas.png (tools/make_grass_pixel_art.py, 32 texels per metre), a quad standing on its spot that turns about
@@ -167,6 +168,13 @@ void fragment() {
 		if (wood) {
 			col *= 0.72;      // under the trees
 		}
+	}
+	// Winter frost & snow resting on grass/reed/crop tips so roadside verges match the snowy ground
+	float g_wk = winter_snow_factor(season);
+	if (g_wk > 0.001) {
+		float tip = smoothstep(0.75, 0.12, UV.y); // UV.y = 0 at top of blade, 1 at root
+		float sn_k = g_wk * mix(0.32, 0.86, tip) * mix(0.65, 1.0, fract(v_inst.r * 31.7));
+		col = mix(col, vec3(0.84, 0.89, 0.96), sn_k);
 	}
 	ALBEDO = col * v_inst.r;
 	ROUGHNESS = 1.0;

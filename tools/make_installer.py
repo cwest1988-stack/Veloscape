@@ -25,12 +25,37 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "release", "windows")
 STAGE = os.path.join(OUT, "Veloscape")
-GODOT = os.path.join(ROOT, "tools", "godot", "Godot_v4.7.2-stable_win64.exe")
-GODOT_CON = os.path.join(ROOT, "tools", "godot", "Godot_v4.7.2-stable_win64_console.exe")
+GODOT_DIRS = [
+    os.path.join(ROOT, "tools", "godot"),
+    os.path.join(os.path.dirname(ROOT), "2026-12-17", "i-r", "work"),
+]
 INST = os.path.join(ROOT, "tools", "installer")
 CSC = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-PY_HOME = r"C:\Program Files\Python311"
 STORED = (".png", ".jpg", ".jpeg", ".glb", ".zip", ".pck", ".zf32", ".inst", ".gz", ".pyd", ".dll", ".exe")
+
+
+def find_godot(explicit_dir=None):
+    dirs = ([explicit_dir] if explicit_dir else []) + GODOT_DIRS
+    for d in dirs:
+        if not d or not os.path.isdir(d):
+            continue
+        gui = os.path.join(d, "Godot_v4.7.2-stable_win64.exe")
+        con = os.path.join(d, "Godot_v4.7.2-stable_win64_console.exe")
+        if os.path.exists(gui) and os.path.exists(con):
+            return gui, con
+    sys.exit(f"Could not find Godot_v4.7.2-stable_win64.exe in {dirs}")
+
+
+def find_venv_site_packages():
+    candidates = [
+        os.path.join(ROOT, ".venv", "Lib", "site-packages"),
+        os.path.join(ROOT, ".worktrees", "worldgen", ".venv", "Lib", "site-packages"),
+        os.path.join(sys.prefix, "Lib", "site-packages"),
+    ]
+    for p in candidates:
+        if os.path.isdir(p):
+            return p
+    sys.exit(f"Could not find venv site-packages in {candidates}")
 
 
 def copytree(src, dst, skip_dirs=(), skip_files=()):
@@ -40,9 +65,9 @@ def copytree(src, dst, skip_dirs=(), skip_files=()):
     shutil.copytree(src, dst, ignore=ign, dirs_exist_ok=True)
 
 
-def export_pack():
+def export_pack(godot_con):
     pck = os.path.join(STAGE, "Veloscape.pck")
-    cmd = [GODOT_CON, "--headless", "--path", os.path.join(ROOT, "game_hd2d"), "--export-pack", "Windows Desktop", pck]
+    cmd = [godot_con, "--headless", "--path", os.path.join(ROOT, "game_hd2d"), "--export-pack", "Windows Desktop", pck]
     print("Exporting the game pack ...")
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if not os.path.exists(pck):
@@ -53,12 +78,15 @@ def export_pack():
 
 def python_bundle():
     dst = os.path.join(STAGE, "python")
-    print("Copying a private Python ...")
-    copytree(PY_HOME, dst, skip_dirs={"tcl", "Tools", "Doc", "Scripts", "include", "libs", "test", "idlelib",
+    py_home = sys.base_prefix
+    sp_src = find_venv_site_packages()
+    ver_tag = f"python{sys.version_info.major}{sys.version_info.minor}"
+    print(f"Copying private Python ({py_home}) + packages ({sp_src}) ...")
+    copytree(py_home, dst, skip_dirs={"tcl", "Tools", "Doc", "Scripts", "include", "libs", "test", "idlelib",
                                       "tkinter", "turtledemo", "ensurepip", "site-packages"})
-    copytree(os.path.join(ROOT, ".venv", "Lib", "site-packages"), os.path.join(dst, "Lib", "site-packages"),
+    copytree(sp_src, os.path.join(dst, "Lib", "site-packages"),
              skip_dirs={"pip", "_distutils_hack"}, skip_files={"distutils-precedence.pth"})
-    with open(os.path.join(dst, "python311._pth"), "w") as f:     # only its own folders, never the PC's Python
+    with open(os.path.join(dst, f"{ver_tag}._pth"), "w") as f:     # only its own folders, never the PC's Python
         f.write("DLLs\nLib\nLib\\site-packages\n.\nimport site\n")
 
 
@@ -67,7 +95,9 @@ def main():
     ap.add_argument("--skip-export", action="store_true")
     ap.add_argument("--no-zip", action="store_true")
     ap.add_argument("--no-records", action="store_true")
+    ap.add_argument("--godot-dir", default=None)
     a = ap.parse_args()
+    godot_gui, godot_con = find_godot(a.godot_dir)
     if os.path.isdir(STAGE):
         pck = os.path.join(STAGE, "Veloscape.pck")
         keep = a.skip_export and os.path.exists(pck)
@@ -79,12 +109,14 @@ def main():
             shutil.move(os.path.join(OUT, "_keep.pck"), pck)
     os.makedirs(STAGE, exist_ok=True)
     if not a.skip_export:
-        export_pack()
-    shutil.copy2(GODOT, os.path.join(STAGE, "Veloscape.exe"))
+        export_pack(godot_con)
+    shutil.copy2(godot_gui, os.path.join(STAGE, "Veloscape.exe"))
     print("Copying the game data ...")
     copytree(os.path.join(ROOT, "assets"), os.path.join(STAGE, "assets"), skip_dirs={os.path.join(ROOT, "assets", "source")})
-    for d in ("builder", "bridge", "workouts", "climbs"):
-        copytree(os.path.join(ROOT, d), os.path.join(STAGE, d))
+    for d in ("builder", "bridge", "workouts", "climbs", "journeys"):
+        src_d = os.path.join(ROOT, d)
+        if os.path.isdir(src_d):
+            copytree(src_d, os.path.join(STAGE, d))
     copytree(os.path.join(ROOT, "worlds"), os.path.join(STAGE, "worlds"),
              skip_files={"segments.json", "climb_bests.json"} if a.no_records else ())
     python_bundle()

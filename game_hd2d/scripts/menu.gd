@@ -3150,6 +3150,23 @@ func _build_settings() -> void:
 			Settings.hud_accent = HudKit.ACCENTS[i]
 			Settings.save_settings())
 	c3.add_child(_row("Accent colour", acc))
+	var fnt := OptionButton.new()
+	var fnt_labels := [
+		"Oxanium Tech (crisp cycling HUD)",
+		"Clean Sans (Barlow + Inter)",
+		"Jersey 15 (chunky pixel)",
+		"Classic 5x7 LCD (retro computer)",
+	]
+	for fl in fnt_labels:
+		fnt.add_item(fl)
+	fnt.select(maxi(0, Settings.UI_FONTS.find(str(Settings.ui_font))))
+	fnt.item_selected.connect(func(i):
+		Settings.ui_font = Settings.UI_FONTS[i]
+		Settings.save_settings()
+		HudKit.apply_font_choice()
+		settings_changed.emit()
+		queue_redraw())
+	c3.add_child(_row("Typeface", fnt))
 
 # Low power mode keeps one clear summer afternoon: the rows it overrides are greyed out while it is on.
 func _lp_fixed(row: HBoxContainer, tip := "Low power mode: always a clear summer afternoon") -> HBoxContainer:

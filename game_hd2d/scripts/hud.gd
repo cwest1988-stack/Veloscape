@@ -5,6 +5,7 @@ extends Control
 ## drawer, and on-device field customiser. Keeps full ride controls via compact modals.
 
 signal camera_pressed
+signal camera_action(action: String, scale: float)
 signal pause_pressed
 signal devices_pressed      # the paused ride's DEVICES button (main opens the menu's Devices page)
 signal end_pressed          # the pause screen's END RIDE
@@ -34,6 +35,7 @@ class ProfileProxy extends RefCounted:
 
 var state: RideState
 var computer: Control
+var gear_box: VirtualGearBox
 var editor: Control
 var profile := ProfileProxy.new()
 var pause_menu := PauseMenu.new()
@@ -412,12 +414,13 @@ class SettingsBox extends HudKit.Box:
 	const SCR_Y1 := 193
 	const SCALE_PX := 4
 	const W := 448.0 / HudKit.K
-	const ROW := 76.0
-	const ROWS := ["FTP (W)", "WEIGHT (KG)", "UNITS", "FRAME RATE", "NIGHT RIDE", "SEASON"]
+	const ROW := 70.0
+	const ROWS := ["FTP (W)", "WEIGHT (KG)", "UNITS", "FRAME RATE", "NIGHT RIDE", "SEASON", "TYPEFACE"]
 	var night := false
 	var c_fps := HudKit.Check.new()
 	var c_night := HudKit.Check.new()
 	var season_btn := Button.new()
+	var font_btn := Button.new()
 	var close_btn := Button.new()
 	var ftp := HudKit.Stepper.new()
 	var weight := HudKit.Stepper.new()
@@ -431,17 +434,24 @@ class SettingsBox extends HudKit.Box:
 		close_btn.text = "CLOSE"
 		PixelShell.style_px_button(close_btn, true, false)
 		PixelShell.style_px_button(season_btn, false, false)
+		PixelShell.style_px_button(font_btn, false, false)
 		ftp.lo = 50.0
 		ftp.hi = 600.0
 		weight.lo = 30.0
 		weight.hi = 200.0
 		weight.step = 0.5
 		weight.decimals = 1
-		for c in [close_btn, ftp, weight, units, c_fps, c_night, season_btn]:
+		for c in [close_btn, ftp, weight, units, c_fps, c_night, season_btn, font_btn]:
 			add_child(c)
 		c_fps.toggled.connect(func(on): Settings.show_fps = on; changed.emit())
 		c_night.toggled.connect(func(_on): action.emit("night"))
 		season_btn.pressed.connect(func(): action.emit("season"))
+		font_btn.pressed.connect(func():
+			var idx := Settings.UI_FONTS.find(str(Settings.ui_font))
+			Settings.ui_font = Settings.UI_FONTS[(idx + 1) % Settings.UI_FONTS.size()]
+			HudKit.apply_font_choice()
+			sync()
+			changed.emit())
 		units.setup(["METRIC", "IMPERIAL"], 0)
 		close_btn.pressed.connect(func(): closed.emit())
 		ftp.changed.connect(func(v): Settings.ftp = int(round(v)); changed.emit())
@@ -461,6 +471,8 @@ class SettingsBox extends HudKit.Box:
 		c_fps.checked = Settings.show_fps
 		c_night.checked = night
 		season_btn.text = str(Settings.season_mode).to_upper()
+		var fi := maxi(0, Settings.UI_FONTS.find(str(Settings.ui_font)))
+		font_btn.text = str(Settings.UI_FONT_NAMES[fi]).to_upper()
 		if Settings.low():
 			c_night.visible = false
 			season_btn.visible = false
@@ -479,7 +491,8 @@ class SettingsBox extends HudKit.Box:
 		close_btn.size = Vector2(sr.size.x - 28.0, 42.0)
 		PixelShell.style_px_button(close_btn, true, false)
 		PixelShell.style_px_button(season_btn, false, false)
-		var wide := [[ftp, 174.0, 0], [weight, 174.0, 1], [units, 196.0, 2], [c_fps, 44.0, 3], [c_night, 44.0, 4], [season_btn, 154.0, 5]]
+		PixelShell.style_px_button(font_btn, false, false)
+		var wide := [[ftp, 174.0, 0], [weight, 174.0, 1], [units, 196.0, 2], [c_fps, 44.0, 3], [c_night, 44.0, 4], [season_btn, 154.0, 5], [font_btn, 174.0, 6]]
 		for w in wide:
 			var c: Control = w[0]
 			c.position = Vector2(x1 - float(w[1]), _row_y(int(w[2])) + 16.0)
@@ -506,9 +519,145 @@ class SettingsBox extends HudKit.Box:
 			if i > 0:
 				draw_rect(Rect2(x0, y, sr.size.x - 28.0, 2.0), Color("243242"))
 			PixelFont.draw(self, Vector2(x0, y + 30.0), ROWS[i], 2.0, Color.WHITE)
-			if i >= 4 and Settings.low():
+			if (i == 4 or i == 5) and Settings.low():
 				PixelFont.draw(self, Vector2(sr.end.x - 160.0, y + 32.0), "OFF (LOW PWR)", 1.0, Color("8ca3ba"))
 		PixelShell.draw_phone_home_bar(self, sr, false)
+
+
+## Compact chunky pixel-art virtual gear indicator box perched directly above the cycling computer
+## (exact same width) when riding with a Zwift Hub + Zwift Click controller.
+class VirtualGearBox extends Control:
+	const SHELL_W := PixelComputer.SHELL_W
+	const SHELL_H := 16
+	const BX0 := 4
+	const BX1 := SHELL_W - 5
+	static var _pod_tex: ImageTexture = null
+
+	var computer: Control = null
+	var gear := 12
+	var flash_t := 0.0
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+
+	func _scale_px() -> int:
+		if computer == null:
+			return 4
+		return maxi(3, int(round(computer.unit_size_px().x / float(SHELL_W))))
+
+	func box_size_px() -> Vector2:
+		var sc := _scale_px()
+		return Vector2(SHELL_W * sc, SHELL_H * sc)
+
+	static func _get_pod_texture() -> ImageTexture:
+		if _pod_tex != null:
+			return _pod_tex
+		var w := SHELL_W
+		var h := SHELL_H
+		var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		var ink := Color("0f141a")
+		var rim_hi := Color("637180")
+		var body_hi := Color("495461")
+		var body_mid := Color("363f4a")
+		var body_lo := Color("252c35")
+		var recess := Color("171d24")
+		var by0 := 1
+		var by1 := h - 2
+		var cut := 3
+		var in_box := func(x: int, y: int, x0: int, y0: int, x1: int, y1: int, c: int) -> int:
+			if x < x0 or x > x1 or y < y0 or y > y1:
+				return -1
+			var dl := x - x0
+			var dr := x1 - x
+			var dt := y - y0
+			var db := y1 - y
+			var d_e := mini(mini(dl, dr), mini(dt, db))
+			var d_tl := dl + dt - c
+			var d_tr := dr + dt - c
+			var d_bl := dl + db - c
+			var d_br := dr + db - c
+			return mini(d_e, mini(mini(d_tl, d_tr), mini(d_bl, d_br)))
+		# Drop shadow
+		for y in h:
+			for x in w:
+				if in_box.call(x - 1, y - 1, BX0, by0, BX1, by1, cut) >= 0:
+					img.set_pixel(x, y, Color(0, 0, 0, 0.34))
+		# Outer beveled pixel chassis matching PixelComputer width (BX0..BX1)
+		for y in h:
+			for x in w:
+				var d: int = in_box.call(x, y, BX0, by0, BX1, by1, cut)
+				if d < 0:
+					continue
+				if d == 0:
+					img.set_pixel(x, y, ink)
+				elif d == 1:
+					if y <= by0 + 2 or x <= BX0 + 2:
+						img.set_pixel(x, y, rim_hi)
+					else:
+						img.set_pixel(x, y, body_lo)
+				elif d == 2:
+					if y <= by0 + 3 or x <= BX0 + 3:
+						img.set_pixel(x, y, body_hi)
+					else:
+						img.set_pixel(x, y, body_mid)
+				else:
+					img.set_pixel(x, y, recess)
+		# Crisp transparent LCD window inside the bezel (x = 8..75, y = 4..11)
+		for y in range(4, h - 4):
+			for x in range(8, w - 8):
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+		_pod_tex = ImageTexture.create_from_image(img)
+		return _pod_tex
+
+	func _draw() -> void:
+		var sc := float(_scale_px())
+		var day := computer == null or bool(computer.is_day_theme())
+		var sr := Rect2(8.0 * sc, 4.0 * sc, float(SHELL_W - 16) * sc, float(SHELL_H - 8) * sc)
+		var bg_col := Color("eef4f8") if day else Color("101720")
+		if flash_t > 0.01:
+			bg_col = bg_col.lerp(Color("ffe4b5") if day else Color("2b2316"), clampf(flash_t * 2.2, 0.0, 0.75))
+		draw_rect(sr, bg_col)
+
+		# Thin 1-art-pixel segmented gear bar along bottom edge of LCD
+		var bar_h := sc
+		var bar_y := sr.end.y - bar_h
+		draw_rect(Rect2(sr.position.x, bar_y, sr.size.x, bar_h), Color("d5dfe8") if day else Color("1c2836"))
+		var frac := clampf(float(gear) / float(Devices.VIRTUAL_GEAR_MAX), 0.0, 1.0)
+		var fill_w := floorf(sr.size.x * frac / sc) * sc
+		draw_rect(Rect2(sr.position.x, bar_y, fill_w, bar_h), Color("f07324"))
+
+		# Crisp pixel shell bezel on top of LCD edges
+		draw_texture_rect(_get_pod_texture(), Rect2(Vector2.ZERO, size), false)
+
+		# Content inside LCD above the bottom gear bar
+		var ink := Color("101720") if day else Color("edf4fa")
+		var muted := Color("566778") if day else Color("8598ac")
+		var mid_h := sr.size.y - bar_h
+		var lbl_s := maxf(1.0, floorf(sc * 0.5))
+		var num_s := maxf(2.0, floorf(sc * 0.75))
+
+		# Left: orange Zwift-Click pip + "GEAR"
+		var pip_sz := sc * 2.0
+		var pip_x := sr.position.x + sc * 2.0
+		var pip_y := sr.position.y + floorf((mid_h - pip_sz) * 0.5)
+		draw_rect(Rect2(pip_x, pip_y, pip_sz, pip_sz), Color("f07324"))
+		var lbl_y := sr.position.y + floorf((mid_h - 7.0 * lbl_s) * 0.5)
+		PixelFont.draw(self, Vector2(pip_x + pip_sz + sc * 2.0, lbl_y), "GEAR", lbl_s, muted)
+
+		# Right: chunky Karoo display gear number + subtle "/24"
+		var suf := "/%d" % Devices.VIRTUAL_GEAR_MAX
+		var suf_w := PixelFont.measure(suf, lbl_s, false)
+		var g_txt := str(gear)
+		var g_w := PixelFont.measure(g_txt, num_s, true)
+		var rx := sr.end.x - sc * 2.0
+		var suf_x := rx - suf_w
+		var g_x := suf_x - sc * 1.5 - g_w
+		var num_y := sr.position.y + floorf((mid_h - 8.0 * num_s) * 0.5)
+		var g_col := Color("d95b14") if (flash_t > 0.01 and day) else (Color("ff9b4a") if flash_t > 0.01 else ink)
+		PixelFont.draw(self, Vector2(g_x, num_y), g_txt, num_s, g_col, HORIZONTAL_ALIGNMENT_LEFT, -1.0, true)
+		PixelFont.draw(self, Vector2(suf_x, lbl_y + lbl_s), suf, lbl_s, muted)
 
 
 func _ready() -> void:
@@ -524,6 +673,18 @@ func _ready() -> void:
 	computer = PixelComputer.new()
 	add_child(computer)
 	profile.computer = computer
+
+	# Compact virtual gear box directly above the cycling computer (only when connected to Zwift Click)
+	gear_box = VirtualGearBox.new()
+	gear_box.computer = computer
+	gear_box.gear = Devices.virtual_gear
+	gear_box.visible = Devices.has_zwift_click()
+	add_child(gear_box)
+	Devices.virtual_gear_changed.connect(func(g: int):
+		if gear_box != null:
+			gear_box.gear = g
+			gear_box.flash_t = 0.45
+			gear_box.queue_redraw())
 
 	# Live Screen & Field / Stats / Options Pop-up Bike Computer
 	editor = ComputerEditor.new()
@@ -543,6 +704,7 @@ func _ready() -> void:
 
 	# Wire computer actions
 	computer.camera_pressed.connect(func(): camera_pressed.emit())
+	computer.camera_action.connect(func(act: String, sc: float): camera_action.emit(act, sc))
 	computer.pause_pressed.connect(func(): pause_pressed.emit())
 	computer.trainer_pressed.connect(toggle_trainer)
 	computer.settings_pressed.connect(toggle_settings)
@@ -605,20 +767,27 @@ func _layout() -> void:
 	var h := size.y
 	var m := M * K
 
-	# Place the pixel cycle computer in the chosen corner
+	# Place the pixel cycle computer in the chosen corner (+ optional Zwift Hub/Click gear box directly above)
 	var usz: Vector2 = computer.unit_size_px()
 	var pos_mode := str(computer.config.get("position", "bottom_right"))
+	var gsz: Vector2 = gear_box.box_size_px() if gear_box != null else Vector2.ZERO
+	var g_vis := gear_box != null and gear_box.visible
+	var g_gap := 6.0
 	var cpos := Vector2.ZERO
 	match pos_mode:
 		"bottom_left":
 			cpos = Vector2(m, h - m - usz.y)
 		"top_right":
-			cpos = Vector2(w - m - usz.x, m)
+			cpos = Vector2(w - m - usz.x, m + (gsz.y + g_gap if g_vis else 0.0))
 		_:
 			cpos = Vector2(w - m - usz.x, h - m - usz.y)
 	computer.position = cpos.round()
 	computer.size = usz
 	computer.queue_redraw()
+	if gear_box != null:
+		gear_box.position = Vector2(computer.position.x, round(computer.position.y - gsz.y - g_gap))
+		gear_box.size = gsz
+		gear_box.queue_redraw()
 
 	# Place the Options & Data Fields Pop-up Bike Computer neatly alongside the HUD unit
 	var esz: Vector2 = ComputerEditor.popup_size_px()
@@ -659,6 +828,7 @@ func _settings_changed() -> void:
 
 func restyle_all() -> void:
 	_text_t = 0.0
+	HudKit.apply_font_choice()
 	if computer != null and computer.map_view != null:
 		var is_velo := _world != null and (_world.kind == "velodrome" or str(_world.manifest.get("kind", "")) == "velodrome")
 		var velo_zoom := 235.0 if (_world != null and _world.length > 350.0) else 135.0
@@ -668,6 +838,10 @@ func restyle_all() -> void:
 		(p as HudKit.Box).restyle()
 	if computer != null:
 		computer.queue_redraw()
+		if computer.get("_overlay") != null:
+			(computer.get("_overlay") as CanvasItem).queue_redraw()
+	if gear_box != null:
+		gear_box.queue_redraw()
 
 
 func activate_workout_view() -> void:
@@ -828,6 +1002,8 @@ func set_paused(p: bool) -> void:
 		pause_menu.restyle()
 	if computer != null:
 		computer.queue_redraw()
+	if gear_box != null:
+		gear_box.queue_redraw()
 	_pad_refocus()
 
 
@@ -957,6 +1133,19 @@ func update_ride(dt: float, st: RideState) -> void:
 			computer.metrics["coins"] = _coins
 			computer.metrics["coin_mult"] = _coin_mult
 			computer.queue_redraw()
+	if gear_box != null:
+		var want_g := Devices.has_zwift_click()
+		if gear_box.visible != want_g:
+			gear_box.visible = want_g
+			_layout()
+		if want_g:
+			var dirty := gear_box.gear != Devices.virtual_gear
+			gear_box.gear = Devices.virtual_gear
+			if gear_box.flash_t > 0.0:
+				gear_box.flash_t = maxf(0.0, gear_box.flash_t - dt)
+				dirty = true
+			if dirty:
+				gear_box.queue_redraw()
 	fps_l.text = "%d fps" % Engine.get_frames_per_second() if Settings.show_fps else ""
 
 
@@ -1017,6 +1206,16 @@ static func _pushed(arr: PackedFloat32Array, v: float) -> PackedFloat32Array:
 	if arr.size() > HIST:
 		arr.remove_at(0)
 	return arr
+
+
+func sync_camera_info(info: Dictionary, persist := false) -> void:
+	if computer != null:
+		computer.set_camera_info(info, persist)
+
+
+func toggle_camera_panel() -> void:
+	if computer != null:
+		computer.set_camera_panel_open(not computer.camera_panel_open)
 
 
 func layout_report() -> Dictionary:

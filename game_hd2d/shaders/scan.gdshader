@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // Generic PBR shader for imported glTF models (scans, Sketchfab...) so they follow the world style.
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -32,12 +33,14 @@ global uniform float night;
 varying float v_inst_h;
 
 varying vec3 v_world;
+varying vec3 v_wn;
 varying vec3 v_tint;
 varying float v_gate;
 varying float v_ly;   // height in the model's own space (0..1 for trees, plants, props)
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_ly = VERTEX.y;
 	v_inst_h = fract(sin(dot(wo_cell(MODEL_MATRIX[3].xz, 0.25), vec2(12.9898, 78.233))) * 43758.5453);   // (world_origin: journeys)
 	// COLOR = vertex colour x MultiMesh instance colour; the converted house GLBs have no vertex colours.
@@ -121,7 +124,23 @@ void fragment() {
 		ALPHA = c.a;
 		ALPHA_SCISSOR_THRESHOLD = cut;
 	}
-	ALBEDO = px_quant(c.rgb * v_tint, pcell, pk);
+	vec3 out_alb = px_quant(c.rgb * v_tint, pcell, pk);
+	float out_rough = roughness * (use_rough_tex ? texture(rough_tex, UV).g : 1.0);
+	float out_spec = 0.4;
+	// Winter snow sitting on the tops of all 3D custom assets (bus stops, phone boxes, post boxes, bins,
+	// benches, bales, tractors, churches, boulders, hedges, conifers, heather, etc.)
+	float sc_wk = winter_snow_factor(season);
+	if (sc_wk > 0.001) {
+		vec3 sw = normalize(v_wn);
+		float min_u = foliage ? 0.35 : 0.48;
+		float sc_sn = ws_top_mask(v_world, sw.y, min_u, min_u + 0.28, season) * (foliage ? 0.85 : 0.92);
+		if (sc_sn > 0.001) {
+			out_alb = mix(out_alb, ws_snow_color(v_world, max(sw.y, 0.55)), sc_sn);
+			out_rough = mix(out_rough, 0.72, sc_sn);
+			out_spec = mix(out_spec, 0.30, sc_sn);
+		}
+	}
+	ALBEDO = out_alb;
 	if (foliage) {
 		// Two-sided cards: the renderer flips back-face normals; keep the rounded outward normal.
 		if (!FRONT_FACING) {
@@ -129,8 +148,8 @@ void fragment() {
 		}
 		BACKLIGHT = c.rgb * 0.35;
 	}
-	ROUGHNESS = roughness * (use_rough_tex ? texture(rough_tex, UV).g : 1.0);
-	SPECULAR = 0.4;
+	ROUGHNESS = out_rough;
+	SPECULAR = out_spec;
 	if (use_normal_tex && pixel_ppm <= 0.0) {
 		NORMAL_MAP = texture(normal_tex, UV).rgb;
 	}

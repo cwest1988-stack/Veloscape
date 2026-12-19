@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_back, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // HD-2D drystone walls (scripts/hd_walls.gd). GIF pass (owner, 29 Nov 2026: a 360 GIF of a grey mossy pixel drystone
 // wall, "Copy this"; the Blender voxel sample scratchpad HW_preview/turnaround_vs_gif.png approved "as it is"): grey
 // mottled stones, near-black joints, moss, upright coping stones, end caps, stones and joints with ONE voxel of relief.
@@ -277,6 +279,22 @@ void fragment() {
 	if (debug_parts) {
 		col = kind == 0 ? vec3(0.6) : kind == 1 ? vec3(0.0, 0.0, 1.0) : kind == 2 ? vec3(1.0, 0.0, 0.0)
 			: kind == 3 ? vec3(1.0, 1.0, 0.0) : vec3(0.0, 1.0, 0.0);
+	}
+	// Winter snow resting on top of drystone walls & coping stones
+	float ds_wk = winter_snow_factor(season);
+	if (ds_wk > 0.001 && !debug_parts) {
+		float ds_sn = ws_top_mask(v_world, nw.y, 0.45, 0.72, season) * 0.93;
+		if (kind == 4) {
+			ds_sn = max(ds_sn, ds_wk * 0.90);
+		} else if (kind == 5 && v_ln.y > 0.45) {
+			ds_sn = max(ds_sn, ds_wk * 0.92);
+		} else if (kind == 5 && v_box.y > 0.84) {
+			// Crisp 2-texel snow overhang along the upper lip of coping blocks
+			ds_sn = max(ds_sn, ds_wk * smoothstep(0.84, 0.96, v_box.y) * 0.85);
+		}
+		if (ds_sn > 0.001) {
+			col = mix(col, ws_snow_color(v_world, max(nw.y, 0.65)), ds_sn);
+		}
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 	// light per texel (the texel's middle), lifted off the face against shadow acne

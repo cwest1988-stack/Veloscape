@@ -5,6 +5,8 @@ render_mode cull_back, diffuse_burley;
 // at the end, which replaces render_mode's diffuse model.)
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // Shared shader for opaque props: bark, distant tree crowns, rocks, dry-stone walls,
 // fences, house walls and roofs. `kind` selects the procedural pattern.
 //  0 plain (instance colour * base), 1 bark, 2 rock, 3 dry-stone wall, 4 house wall,
@@ -578,6 +580,18 @@ void fragment() {
 		// Distant tree crown: lumpy colour variation, darker underneath.
 		col = tint * (0.55 + 0.6 * n_small) * mix(0.55, 1.0, smoothstep(0.2, 0.9, v_local.y));
 		rough = 0.85;
+	}
+	// Winter snow resting on tops of all props, roofs, garden wall copings, rocks, fences, and furniture
+	float pr_wk = winter_snow_factor(season);
+	if (pr_wk > 0.001 && kind != 9) {
+		vec3 pr_wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float min_u = (kind == 5 || kind == 7 || kind == 8) ? 0.30 : 0.46;
+		float pr_sn = ws_top_mask(v_world, pr_wn.y, min_u, min_u + 0.28, season) * 0.92;
+		if (pr_sn > 0.001) {
+			col = mix(col, ws_snow_color(v_world, max(pr_wn.y, 0.5)), pr_sn);
+			rough = mix(rough, 0.72, pr_sn);
+			spec = mix(spec, 0.30, pr_sn);
+		}
 	}
 	ALBEDO = (kind == 9 || px_done) ? col : px_quant(col, pcell, pk);
 	ROUGHNESS = rough;

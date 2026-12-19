@@ -7,6 +7,7 @@ extends Control
 ## Use with preload("res://scripts/pixel_computer.gd").
 
 signal camera_pressed
+signal camera_action(action: String, scale: float)
 signal pause_pressed
 signal trainer_pressed
 signal settings_pressed
@@ -124,6 +125,10 @@ static var _pixel_map_mat: ShaderMaterial = null
 var config := {}
 var screen_idx := 0
 var edit_mode := false
+var camera_panel_open := false
+var cam_info := {"mode": "chase", "dist": 6.6, "height": 2.0, "side": 0.0, "yaw": 0.0, "locked": false}
+var _hold_cam_action := ""
+var _hold_delay := 0.0
 var field_edit_active := false    # true when DATA FIELDS tab is active in the modifier modal
 var selected_edit_slot := -1
 var climber_drawer_dismissed := false
@@ -266,6 +271,7 @@ func _ready() -> void:
 
 	mouse_exited.connect(func():
 		_hover_key = ""
+		_hold_cam_action = ""
 		queue_redraw())
 
 
@@ -274,9 +280,11 @@ func load_config() -> void:
 	if FileAccess.file_exists(CONFIG_PATH):
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
 		if parsed is Dictionary and int(parsed.get("v", 1)) >= CONFIG_VERSION:
-			for k in ["theme", "position", "size", "grid_lines", "zone_colors", "auto_climber", "pixel_map"]:
+			for k in ["theme", "position", "size", "grid_lines", "zone_colors", "auto_climber", "pixel_map", "camera_custom"]:
 				if parsed.has(k):
 					config[k] = parsed[k]
+			if config.get("camera_custom") is Dictionary:
+				set_camera_info(config["camera_custom"], false)
 			if parsed.get("screens") is Array and not (parsed["screens"] as Array).is_empty():
 				var clean: Array = []
 				for s in parsed["screens"]:
@@ -435,6 +443,30 @@ func set_edit_mode(on: bool) -> void:
 	queue_redraw()
 
 
+func set_camera_panel_open(on: bool) -> void:
+	if camera_panel_open == on:
+		return
+	camera_panel_open = on
+	_hold_cam_action = ""
+	_sync_map_rect()
+	queue_redraw()
+
+
+func set_camera_info(info: Dictionary, persist := false) -> void:
+	for k in ["mode", "dist", "height", "side", "yaw", "locked"]:
+		if info.has(k):
+			cam_info[k] = info[k]
+	if persist:
+		config["camera_custom"] = cam_info.duplicate()
+		save_config()
+	queue_redraw()
+
+
+func saved_camera_state() -> Dictionary:
+	var d = config.get("camera_custom")
+	return d if d is Dictionary else {}
+
+
 func set_field_edit_active(on: bool) -> void:
 	field_edit_active = on and edit_mode
 	if not field_edit_active:
@@ -458,6 +490,13 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_pulse += dt
+	if _hold_cam_action != "":
+		if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_hold_cam_action = ""
+		else:
+			_hold_delay -= dt
+			if _hold_delay <= 0.0:
+				camera_action.emit(_hold_cam_action, dt * 4.5)
 	var climb_name := ""
 	if state != null and state.current_climb is Dictionary:
 		climb_name = str(state.current_climb.get("name", ""))
@@ -512,7 +551,7 @@ func _content_rect() -> Rect2:
 
 
 func _is_climber_drawer_active() -> bool:
-	if edit_mode or climber_drawer_dismissed:
+	if edit_mode or camera_panel_open or climber_drawer_dismissed:
 		return false
 	if not bool(config.get("auto_climber", true)):
 		return false
@@ -526,7 +565,7 @@ func _sync_map_rect() -> void:
 		return
 	var lay := str(current_screen().get("layout", ""))
 	var is_map := lay == "map_6" or lay == "map_2"
-	var show_map := is_map and not (climber_drawer_expanded and _is_climber_drawer_active())
+	var show_map := is_map and not camera_panel_open and not (climber_drawer_expanded and _is_climber_drawer_active())
 	_map_box.visible = show_map
 	if show_map:
 		var cr := _content_rect()
@@ -552,11 +591,18 @@ func _gui_input(event: InputEvent) -> void:
 			_hover_key = found
 			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if found != "" else Control.CURSOR_ARROW
 			queue_redraw()
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		if not mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_LEFT and _hold_cam_action != "":
+				_hold_cam_action = ""
+				queue_redraw()
+			return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var dir := 1 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else -1
-			if _map_box != null and _map_box.visible and Rect2(_map_box.position, _map_box.size).has_point(mb.position):
+			if camera_panel_open:
+				camera_action.emit("zoom_in" if dir > 0 else "zoom_out", 1.0)
+			elif _map_box != null and _map_box.visible and Rect2(_map_box.position, _map_box.size).has_point(mb.position):
 				map_zoom_stepped.emit(dir)
 			else:
 				next_screen(-1 if dir > 0 else 1)
@@ -574,17 +620,43 @@ func _gui_input(event: InputEvent) -> void:
 func _handle_hit(kind: String, idx: int) -> void:
 	match kind:
 		"prev_screen":
+			camera_panel_open = false
 			next_screen(-1)
 		"next_screen":
+			camera_panel_open = false
 			next_screen(1)
 		"dot":
+			camera_panel_open = false
 			set_screen_index(idx)
 		"edit":
 			set_edit_mode(not edit_mode)
 		"trainer":
 			trainer_pressed.emit()
 		"camera":
-			camera_pressed.emit()
+			set_camera_panel_open(not camera_panel_open)
+		"cam_done":
+			set_camera_panel_open(false)
+		"cam_preset_chase":
+			camera_action.emit("preset:chase", 1.0)
+		"cam_preset_side":
+			camera_action.emit("preset:side", 1.0)
+		"cam_preset_custom":
+			camera_action.emit("preset:custom", 1.0)
+		"cam_lock":
+			camera_action.emit("toggle_lock", 1.0)
+		"cam_reset":
+			camera_action.emit("reset", 1.0)
+		"cam_up", "cam_down", "cam_left", "cam_right", "cam_twist_l", "cam_twist_r", "cam_zin", "cam_zout":
+			var act: String = str({
+				"cam_up": "up", "cam_down": "down",
+				"cam_left": "left", "cam_right": "right",
+				"cam_twist_l": "twist_left", "cam_twist_r": "twist_right",
+				"cam_zin": "zoom_in", "cam_zout": "zoom_out",
+			}[kind])
+			camera_action.emit(act, 1.0)
+			if not bool(cam_info.get("locked", false)):
+				_hold_cam_action = act
+				_hold_delay = 0.24
 		"pause":
 			pause_pressed.emit()
 		"settings":
@@ -664,7 +736,9 @@ func _draw() -> void:
 	var flds: Array = sc.get("fields", [])
 	var drawer_on := _is_climber_drawer_active()
 
-	if not (drawer_on and climber_drawer_expanded):
+	if camera_panel_open:
+		_draw_camera_panel(cr)
+	elif not (drawer_on and climber_drawer_expanded):
 		match lay:
 			"map_6":
 				_draw_layout_map_grid(cr, flds, 0.44, 2, 3)
@@ -829,14 +903,18 @@ func _draw_bezel_controls(r: Rect2) -> void:
 	var pause_icon := "play" if (state != null and state.paused) else "pause"
 	var right_btns := [
 		[pause_icon, "pause", btn_w, state != null and state.paused],
-		["cam", "camera", btn_w, false],
+		["cam", "camera", btn_w, camera_panel_open],
 		["bolt", "trainer", btn_w, false],
 		["cog", "edit", cog_w, edit_mode],
 	]
 	for b in right_btns:
 		var bw := float(b[2])
 		rx -= bw
-		_draw_icon_btn(Rect2(rx, cy, bw, bh), str(b[0]), str(b[1]), 0, bool(b[3]), px)
+		var br := Rect2(rx, cy, bw, bh)
+		_draw_icon_btn(br, str(b[0]), str(b[1]), 0, bool(b[3]), px)
+		if str(b[1]) == "camera" and bool(cam_info.get("locked", false)):
+			var ds := maxf(4.0, roundf(4.0 * k))
+			draw_rect(Rect2(br.end.x - ds - 2.0, br.position.y + 2.0, ds, ds), GOOD)
 		rx -= gap
 
 
@@ -1446,3 +1524,197 @@ func _draw_workout_panel(r: Rect2, wk: Dictionary) -> void:
 		# Live playhead line
 		var xp := roundf(plot.position.x + clampf(float(sess.elapsed) / total, 0.0, 1.0) * plot.size.x)
 		draw_rect(Rect2(xp - 1, plot.position.y, 2, plot.size.y), Color("10161e") if day else Color.WHITE)
+
+
+# --------------------------------------------------------------------------- on-device camera placement panel
+func _draw_cam_btn(r: Rect2, kind: String, text := "", icon_name := "", active := false, locked_dim := false, accent_col := ACCENT) -> void:
+	var day := is_day_theme()
+	var key := "%s:0" % kind
+	var hov := _hover_key == key
+	var held := _hold_cam_action != "" and kind.begins_with("cam_") and (
+		(kind == "cam_up" and _hold_cam_action == "up")
+		or (kind == "cam_down" and _hold_cam_action == "down")
+		or (kind == "cam_left" and _hold_cam_action == "left")
+		or (kind == "cam_right" and _hold_cam_action == "right")
+		or (kind == "cam_twist_l" and _hold_cam_action == "twist_left")
+		or (kind == "cam_twist_r" and _hold_cam_action == "twist_right")
+		or (kind == "cam_zin" and _hold_cam_action == "zoom_in")
+		or (kind == "cam_zout" and _hold_cam_action == "zoom_out"))
+	var fill: Color
+	var border: Color
+	var fg: Color
+	if active or held:
+		fill = accent_col
+		border = Color("0f141a") if day else Color.WHITE
+		fg = Color("0f141a")
+	elif locked_dim:
+		fill = Color("d5dde6") if day else Color("17202b")
+		border = Color("a2b0be") if day else Color("2b3847")
+		fg = Color("7b8b9c") if day else Color("54667a")
+	else:
+		fill = (Color("d7e4f2") if hov else Color("f7fbff")) if day else (Color("2b3d52") if hov else Color("1c2938"))
+		border = ACCENT if hov else (Color("5a7086") if day else Color("43586e"))
+		fg = Color("0e1620") if day else Color("edf4fc")
+	_px_rect(r, fill, border, 2.0)
+
+	var k := _sx() / 4.0
+	var ipx := maxf(1.0, roundf(1.8 * k))
+	var tpx := maxf(1.0, floorf(1.3 * k))
+	if icon_name != "" and text != "":
+		var iw := 14.0 * k
+		var tw := PixelFont.measure(text, tpx)
+		var tot := iw + 4.0 * k + tw
+		var x0 := roundf(r.position.x + (r.size.x - tot) * 0.5)
+		PixelFont.draw_icon_centered(self, icon_name, Rect2(x0, r.position.y, iw, r.size.y), ipx, fg)
+		var ty := roundf(r.position.y + (r.size.y - 7.0 * tpx) * 0.5)
+		PixelFont.draw(self, Vector2(x0 + iw + 4.0 * k, ty), text, tpx, fg)
+	elif icon_name != "":
+		PixelFont.draw_icon_centered(self, icon_name, r, maxf(2.0, roundf(2.2 * k)), fg)
+	elif text != "":
+		var px_fit := tpx
+		if PixelFont.measure(text, px_fit) > r.size.x - 6.0:
+			px_fit = 1.0
+		var ty := roundf(r.position.y + (r.size.y - 7.0 * px_fit) * 0.5)
+		PixelFont.draw(self, Vector2(r.position.x, ty), text, px_fit, fg, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	_hit_rects.append({"rect": r, "kind": kind, "idx": 0})
+
+
+func _draw_camera_panel(cr: Rect2) -> void:
+	var day := is_day_theme()
+	var k := _sx() / 4.0
+	var pad := roundf(6.0 * k)
+	var gap := roundf(5.0 * k)
+	var locked := bool(cam_info.get("locked", false))
+	var mode_s := str(cam_info.get("mode", "chase")).to_lower()
+	var dist_v := float(cam_info.get("dist", 6.6))
+	var ht_v := float(cam_info.get("height", 2.0))
+	var side_v := float(cam_info.get("side", 0.0))
+	var yaw_v := float(cam_info.get("yaw", 0.0))
+
+	draw_rect(cr, Color("e6eef6") if day else Color("111a24"))
+	var x := cr.position.x + pad
+	var w := cr.size.x - pad * 2.0
+	var y := cr.position.y + pad
+
+	# 1. Header bar: CAMERA PLACEMENT + LOCKED / FREE status pill
+	var hdr_h := roundf(22.0 * k)
+	var hdr := Rect2(x, y, w, hdr_h)
+	draw_rect(hdr, Color("243547") if day else Color("1a2838"))
+	draw_rect(hdr, GOOD if locked else ACCENT, false, 2.0)
+	var hpx := maxf(1.0, floorf(1.3 * k))
+	var hty := roundf(hdr.position.y + (hdr_h - 7.0 * hpx) * 0.5)
+	PixelFont.draw(self, Vector2(hdr.position.x + 6.0, hty), "CAMERA PLACE", hpx, Color.WHITE)
+	var st_txt := "LOCKED" if locked else "FREE"
+	var st_w := PixelFont.measure(st_txt, 1.0) + 10.0
+	var st_r := Rect2(hdr.end.x - st_w - 4.0, hdr.position.y + 4.0, st_w, hdr_h - 8.0)
+	draw_rect(st_r, GOOD if locked else ACCENT)
+	PixelFont.draw(self, Vector2(st_r.position.x, roundf(st_r.position.y + (st_r.size.y - 7.0) * 0.5)),
+		st_txt, 1.0, Color("0f141a"), HORIZONTAL_ALIGNMENT_CENTER, st_r.size.x)
+	y += hdr_h + gap
+
+	# 2. Preset Strip: [ CHASE ] [ SIDE ] [ CUSTOM ]
+	var pre_h := roundf(24.0 * k)
+	var pw := floorf((w - gap * 2.0) / 3.0)
+	_draw_cam_btn(Rect2(x, y, pw, pre_h), "cam_preset_chase", "CHASE", "", mode_s == "chase", false)
+	_draw_cam_btn(Rect2(x + pw + gap, y, pw, pre_h), "cam_preset_side", "SIDE", "", mode_s == "side", false)
+	_draw_cam_btn(Rect2(x + (pw + gap) * 2.0, y, w - (pw + gap) * 2.0, pre_h), "cam_preset_custom", "CUSTOM", "",
+		mode_s == "custom", false, GOOD if locked else ACCENT)
+	y += pre_h + gap
+
+	# 3. Visual Top-Down Camera Radar + Live Telemetry Readouts
+	var info_h := roundf(62.0 * k)
+	var info_r := Rect2(x, y, w, info_h)
+	_px_rect(info_r, Color("d8e4f0") if day else Color("0d141d"), Color("7890a8") if day else Color("2c3e52"), 2.0)
+
+	# Left: mini top-down radar showing rider (center) + live camera position & angle!
+	var rad_sz := info_h - 8.0
+	var rad_r := Rect2(info_r.position.x + 4.0, info_r.position.y + 4.0, rad_sz, rad_sz)
+	draw_rect(rad_r, Color("203042") if day else Color("14202e"))
+	draw_rect(rad_r, Color("4a637d"), false, 1.5)
+	var rcx := rad_r.position.x + rad_r.size.x * 0.5
+	var rcy := rad_r.position.y + rad_r.size.y * 0.5
+	# Subtle road lane lines (vertical = direction of travel UP)
+	draw_line(Vector2(rcx, rad_r.position.y + 2.0), Vector2(rcx, rad_r.end.y - 2.0), Color(1, 1, 1, 0.14), 1.0)
+	draw_line(Vector2(rad_r.position.x + 2.0, rcy), Vector2(rad_r.end.x - 2.0, rcy), Color(1, 1, 1, 0.10), 1.0)
+	# Rider triangle pointing UP (forward)
+	draw_colored_polygon(PackedVector2Array([
+		Vector2(rcx, rcy - 5.0 * k),
+		Vector2(rcx - 4.0 * k, rcy + 4.0 * k),
+		Vector2(rcx + 4.0 * k, rcy + 4.0 * k),
+	]), Color("eaf4ff"))
+	# Live camera dot & sightline relative to rider
+	var rad_yaw := deg_to_rad(90.0 if mode_s == "side" else (0.0 if mode_s == "chase" else yaw_v))
+	var rad_dist := (10.5 if mode_s == "side" else (6.6 if mode_s == "chase" else dist_v))
+	var rad_side := (0.0 if mode_s != "custom" else side_v)
+	var orbit_2d := Vector2(sin(rad_yaw), cos(rad_yaw))    # 0 deg = behind (+Y down), +90 deg = right (+X)
+	var right_2d := Vector2(cos(rad_yaw), -sin(rad_yaw))   # screen-right perpendicular to look ray
+	var norm_d := clampf(rad_dist / 16.0, 0.28, 0.88)
+	var cam_2d := Vector2(rcx, rcy) + (orbit_2d * norm_d + right_2d * clampf(rad_side / 14.0, -0.5, 0.5)) * (rad_sz * 0.44)
+	cam_2d.x = clampf(cam_2d.x, rad_r.position.x + 4.0, rad_r.end.x - 4.0)
+	cam_2d.y = clampf(cam_2d.y, rad_r.position.y + 4.0, rad_r.end.y - 4.0)
+	var cam_col := GOOD if locked else ACCENT
+	draw_line(cam_2d, Vector2(rcx, rcy), Color(cam_col.r, cam_col.g, cam_col.b, 0.72), 2.0)
+	draw_rect(Rect2(roundf(cam_2d.x - 3.0 * k), roundf(cam_2d.y - 3.0 * k), roundf(6.0 * k), roundf(6.0 * k)), cam_col)
+
+	# Right: crisp live position & twist readouts
+	var rx := rad_r.end.x + 8.0 * k
+	var rw := info_r.end.x - rx - 6.0
+	var fg := Color("0f1822") if day else Color("f0f6fc")
+	var sub := Color("3b5066") if day else Color("8da4bc")
+	var rows_info := [
+		["HEIGHT", "%.1fM" % (4.2 if mode_s == "side" else (2.0 if mode_s == "chase" else ht_v))],
+		["SIDE", "%+.1fM" % (0.0 if mode_s != "custom" else side_v)],
+		["TWIST", "%+.0f DEG" % (90.0 if mode_s == "side" else (0.0 if mode_s == "chase" else yaw_v))],
+		["DIST", "%.1fM" % rad_dist],
+	]
+	var row_step := (info_h - 8.0) / 4.0
+	for i in 4:
+		var ry := roundf(info_r.position.y + 5.0 + float(i) * row_step)
+		PixelFont.draw(self, Vector2(rx, ry), str(rows_info[i][0]), 1.0, sub)
+		PixelFont.draw(self, Vector2(rx, ry), str(rows_info[i][1]), 1.0, fg, HORIZONTAL_ALIGNMENT_RIGHT, rw)
+	y += info_h + gap
+
+	# Compute remaining space cleanly for D-Pad (3 rows) + Twist Row + Lock/Done Row
+	var bot_h := roundf(34.0 * k)
+	var twist_h := roundf(32.0 * k)
+	var dpad_avail := maxf(84.0, cr.end.y - pad - y - bot_h - twist_h - gap * 2.0)
+	var drow_h := floorf((dpad_avail - gap * 2.0) / 3.0)
+	var dcol_w := floorf((w - gap * 2.0) / 3.0)
+	var c2_w := w - (dcol_w + gap) * 2.0
+
+	# 4. Move Camera D-Pad: UP / DOWN / LEFT / RIGHT + Zoom (- / +) & RESET
+	# Row 1: [ - OUT ]  [ ▲ UP ]  [ + IN ]
+	_draw_cam_btn(Rect2(x, y, dcol_w, drow_h), "cam_zout", "- OUT", "", false, locked)
+	_draw_cam_btn(Rect2(x + dcol_w + gap, y, dcol_w, drow_h), "cam_up", "", "up", false, locked)
+	_draw_cam_btn(Rect2(x + (dcol_w + gap) * 2.0, y, c2_w, drow_h), "cam_zin", "+ IN", "", false, locked)
+	y += drow_h + gap
+
+	# Row 2: [ ◄ LEFT ]  [ RESET ]  [ ► RIGHT ]
+	_draw_cam_btn(Rect2(x, y, dcol_w, drow_h), "cam_left", "", "left", false, locked)
+	_draw_cam_btn(Rect2(x + dcol_w + gap, y, dcol_w, drow_h), "cam_reset", "RESET", "", false, false)
+	_draw_cam_btn(Rect2(x + (dcol_w + gap) * 2.0, y, c2_w, drow_h), "cam_right", "", "right", false, locked)
+	y += drow_h + gap
+
+	# Row 3: [ MOVE LABEL ]  [ ▼ DOWN ]  [ HOLD OK ]
+	var hint_c := Color("495e74") if day else Color("7c92a8")
+	PixelFont.draw(self, Vector2(x, roundf(y + (drow_h - 7.0) * 0.5)), "HOLD TO", 1.0, hint_c, HORIZONTAL_ALIGNMENT_CENTER, dcol_w)
+	_draw_cam_btn(Rect2(x + dcol_w + gap, y, dcol_w, drow_h), "cam_down", "", "down", false, locked)
+	PixelFont.draw(self, Vector2(x + (dcol_w + gap) * 2.0, roundf(y + (drow_h - 7.0) * 0.5)), "GLIDE", 1.0, hint_c, HORIZONTAL_ALIGNMENT_CENTER, c2_w)
+	y += drow_h + gap
+
+	# 5. Twist Row: [ ↺ TWIST L ]  [ TWIST R ↻ ]
+	var tw_w := floorf((w - gap) * 0.5)
+	_draw_cam_btn(Rect2(x, y, tw_w, twist_h), "cam_twist_l", "TWIST L", "twist_l", false, locked)
+	_draw_cam_btn(Rect2(x + tw_w + gap, y, w - tw_w - gap, twist_h), "cam_twist_r", "TWIST R", "twist_r", false, locked)
+	y += twist_h + gap
+
+	# 6. Bottom Lock & Done Row: [ 🔒 LOCK CAM / LOCKED ]  [ DONE ]
+	var lock_w := floorf(w * 0.64)
+	var done_w := w - lock_w - gap
+	_draw_cam_btn(
+		Rect2(x, y, lock_w, bot_h),
+		"cam_lock",
+		"LOCKED" if locked else "LOCK CAM",
+		"lock" if locked else "unlock",
+		locked, false, GOOD)
+	_draw_cam_btn(Rect2(x + lock_w + gap, y, done_w, bot_h), "cam_done", "DONE", "", false, false)

@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // mode 0 (route ribbon):
 //   UV.x = lateral offset (m, 0 = centreline), UV.y = distance along route (m)
 //   UV2.x = half width (m), UV2.y = surface (0 asphalt, 1 gravel, 2 cobbles)
@@ -880,6 +881,23 @@ void fragment() {
 			col = mix(col, col * 0.18 + vec3(0.003, 0.004, 0.006), puddle);
 			rough = mix(rough, 0.0, puddle);                     // still water: a mirror
 			spec = mix(mix(spec, 0.4, wet), 0.75, puddle);
+		}
+		// Winter snow drifts along road shoulders / kerb edges (keeping main tyre tracks & centre clear!)
+		float r_wk = winter_snow_factor(sea);
+		if (r_wk > 0.001) {
+			float sh_n = ws_noise(v_world.xz * 0.55 + vec2(1.7, 6.3));
+			float shoulder_w = mix(0.28, 0.78, sh_n);
+			float edge_snow = 1.0 - smoothstep(shoulder_w * 0.45, shoulder_w, max(hw - au, 0.0));
+			// Extra snow accumulation on grass verges outside the tarmac (au > hw)
+			float verge_snow = smoothstep(hw - 0.05, hw + 0.12, au);
+			// Light wind-blown snow dusting between tyre tracks on country lanes
+			float mid_dust = (1.0 - wtrack) * smoothstep(0.55, 0.88, sh_n) * (1.0 - sd.a * 0.65) * 0.28;
+			float r_sn = r_wk * clamp(max(max(edge_snow * 0.88, verge_snow * 0.94), mid_dust), 0.0, 0.94);
+			if (r_sn > 0.001) {
+				col = mix(col, ws_snow_color(v_world, 1.0), r_sn);
+				rough = mix(rough, 0.72, r_sn);
+				spec = mix(spec, 0.30, r_sn);
+			}
 		}
 		ALBEDO = px_quant_d(col, pcell, pk, 24.0, 0.1);    // (finer steps: 9 flattened the dark tarmac's grain)
 		ROUGHNESS = rough;

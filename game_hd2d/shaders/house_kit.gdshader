@@ -4,6 +4,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // The house kit (tools/blender/house_kit.py, 15 Nov 2026): every model is one mesh whose texture
 // coordinates say what each face is (u = metres along the face + 100 x part, v = metres up) and
 // the finish is chosen per house from the instance colour the world builder writes:
@@ -77,6 +78,7 @@ varying flat vec2 v_size;        // HD-2D kit: the polygon's size in its own fra
 varying vec3 v_mn;               // the model-space normal (which way a face points on the house itself)
 varying float v_spec;            // the material's SPECULAR, for light() (fragment -> light)
 global uniform float night;      // 0 day .. 1 night (sky_env.gd set_time)
+global uniform float season;     // 0 spring .. 3 winter
 
 float hash12(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -1161,6 +1163,18 @@ void fragment() {
 			NORMAL = normalize(tt * inv * nm.x + bb * inv * nm.y + nn * max(nm.z, 0.2));
 		}
 		c = px_quant_d(c, pcell, pk, masonry ? 18.0 : 12.0, 0.08);
+	}
+	// Winter snow on kit house roofs, porches, sills, chimney caps (never on glass)
+	float h_wk = winter_snow_factor(season);
+	if (h_wk > 0.001 && p != 3) {
+		vec3 h_wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		float min_up = (p == 1) ? 0.30 : 0.55;
+		float h_sn = ws_top_mask(v_world, h_wn.y, min_up, min_up + 0.28, season) * (p == 1 ? 0.94 : 0.88);
+		if (h_sn > 0.001) {
+			c = mix(c, ws_snow_color(v_world, max(h_wn.y, 0.5)), h_sn);
+			rough = mix(rough, 0.72, h_sn);
+			spec = mix(spec, 0.32, h_sn);
+		}
 	}
 	ALBEDO = c;
 	ROUGHNESS = rough;

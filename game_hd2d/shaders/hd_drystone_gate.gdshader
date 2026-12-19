@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_back, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // HD-2D wall gateways (scripts/hd_walls.gd; owner, 29 Nov 2026: 360 GIF of a wooden five-bar gate hung between two
 // square stone pillars of the wall's stone, "Add these occasionally"). Fork-only file. Pixel art at 32 texels per
 // metre from tools/make_wall_pixel_art.py (gate_pillar_<family>.png, gate_wood.png), read texel by texel.
@@ -154,6 +156,14 @@ void fragment() {
 		if (!iron && sat < 0.1) {
 			float l = dot(col, vec3(0.2126, 0.7152, 0.0722));
 			col = vec3(l) * vec3(1.55, 1.62, 1.68);     // a galvanised gate: the same grain in cool grey
+		}
+	}
+	float gt_wk = winter_snow_factor(season);
+	if (gt_wk > 0.001) {
+		vec3 gt_wn = normalize(v_wn);
+		float gt_sn = ws_top_mask(v_world, gt_wn.y, 0.48, 0.75, season) * 0.92;
+		if (gt_sn > 0.001) {
+			col = mix(col, ws_snow_color(v_world, max(gt_wn.y, 0.6)), gt_sn);
 		}
 	}
 	NORMAL = normalize((VIEW_MATRIX * vec4(normalize(v_wn), 0.0)).xyz);

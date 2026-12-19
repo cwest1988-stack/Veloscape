@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // HD-2D: a tree or bush as a pixel sprite (scripts/sprite_trees.gd makes the picture from the 3D
 // model once, at load). The quad stands on the plant's spot and turns about the vertical to face the
 // camera (in the shadow pass it faces the sun, so the shadow is the whole silhouette); hard pixels, a
@@ -193,6 +194,7 @@ void fragment() {
 	float a;
 	float n;
 	float a_up;      // the texel above (UV y runs down the picture) ...
+	float a_up2;     // two texels above (for multi-pixel winter snow caps on tree boughs/crowns)
 	float a_left;    // ... and to the left: the crown's lit rim
 	if (coarse) {
 		// the art texel = the picture's average over it (its mip level), cut at half cover
@@ -200,12 +202,14 @@ void fragment() {
 		s = textureLod(tex_avg, pu(c), lod);
 		a = step(0.5, s.a);
 		a_up = alpha_avg(c - vec2(0.0, t.y), lod);
+		a_up2 = alpha_avg(c - vec2(0.0, 2.0 * t.y), lod);
 		a_left = alpha_avg(c - vec2(t.x, 0.0), lod);
 		n = max(max(alpha_avg(c + vec2(t.x, 0.0), lod), a_left), max(alpha_avg(c + vec2(0.0, t.y), lod), a_up));
 	} else {
 		s = textureLod(tex, pu(c), 0.0);
 		a = step(0.5, s.a);
 		a_up = alpha_at(c - vec2(0.0, t.y));
+		a_up2 = alpha_at(c - vec2(0.0, 2.0 * t.y));
 		a_left = alpha_at(c - vec2(t.x, 0.0));
 		n = max(max(alpha_at(c + vec2(t.x, 0.0)), a_left), max(alpha_at(c + vec2(0.0, t.y)), a_up));
 	}
@@ -297,6 +301,36 @@ void fragment() {
 			if (fh > 0.74) {
 				col = v_inst.rgb * v_inst.rgb * (0.8 + 0.4 * fract(fh * 17.0));
 			}
+		}
+	}
+	// Winter snow resting on top of tree crowns, conifer boughs, bare branches, and bushes
+	float t_wk = winter_snow_factor(season);
+	if (t_wk > 0.001 && a > 0.5) {
+		float hgt_t = 1.0 - (gc.y + 0.5) * t.y;
+		float cl_n = hash21(floor(gc / 2.0) + v_seed * 23.7);
+		float snow_k = 0.0;
+		if (bush) {
+			bool top_cap = (a_up < 0.5 || a_up2 < 0.5) && hgt_t > 0.32;
+			bool upper_clump = hgt_t > 0.54 && cl_n > 0.42;
+			snow_k = t_wk * (top_cap ? 0.92 : (upper_clump ? 0.72 : 0.0));
+		} else {
+			bool evergreen_tree = (panels < 1.5) || (panels > 4.5 && v_panel < 3.5);
+			bool is_foliage = (col.g >= col.r * 0.88) && (hgt_t > 0.14);
+			if (evergreen_tree && is_foliage) {
+				// Lush pixel snow resting on top edges AND tiered bough ledges of conifers/evergreens
+				float lum_t = dot(col, LUMA);
+				bool top_rim = (a_up < 0.5 || a_up2 < 0.5);
+				bool bough_top = (lum_t > 0.09 && cl_n > 0.42 && hgt_t > 0.22);
+				snow_k = t_wk * (top_rim ? 0.94 : (bough_top ? 0.78 : 0.0));
+			} else if (hgt_t > 0.28) {
+				// Bare winter deciduous / larch branches: crisp snow sitting along top branch edges
+				bool top_branch = (a_up < 0.5) || (a_up2 < 0.5 && cl_n > 0.35 && hgt_t > 0.42);
+				snow_k = t_wk * (top_branch ? 0.88 : 0.0);
+			}
+		}
+		if (snow_k > 0.001) {
+			vec3 snow_c = (a_up < 0.5) ? vec3(0.90, 0.94, 0.99) : vec3(0.74, 0.82, 0.92);
+			col = mix(col, snow_c, snow_k);
 		}
 	}
 	ALBEDO = a > 0.5 ? col : outline;

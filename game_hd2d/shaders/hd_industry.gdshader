@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // HD-2D industrial units (scripts/hd_industry.gd; owner, 6 Dec 2026: "could it add warehouse/factories?"). Pixel-art tiles
 // from tools/make_industrial_pixel_art.py (assets/textures_hd2d/industrial, 160 x 160 texels = 5 m at 32 / m), read texel
 // by texel (px_aa), light worked out per texel, the sun's shadow in three flat steps (as the cars and walls). Fork-only.
@@ -18,12 +20,14 @@ uniform float plinth = 1.2;
 uniform float shade_tint = 0.3;
 
 varying vec3 v_world;
+varying vec3 v_wn;
 varying vec2 v_mode;
 varying vec3 v_col;
 varying float v_spec;
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_mode = UV2;
 	v_col = COLOR.rgb;
 	if (reveal_cull_vertex(v_world)) {
@@ -78,6 +82,16 @@ void fragment() {
 		if (int(round(layer)) == 4) {            // roof sheets
 			spec = 0.2;
 			rough = 0.5;
+		}
+	}
+	float ind_wk = winter_snow_factor(season);
+	if (ind_wk > 0.001) {
+		vec3 iwn = normalize(v_wn);
+		float ind_sn = ws_top_mask(v_world, iwn.y, 0.38, 0.70, season) * 0.90;
+		if (ind_sn > 0.001) {
+			col = mix(col, ws_snow_color(v_world, max(iwn.y, 0.6)), ind_sn);
+			rough = mix(rough, 0.72, ind_sn);
+			spec = mix(spec, 0.25, ind_sn);
 		}
 	}
 	ALBEDO = col;

@@ -22,12 +22,13 @@ const DEPARTMENTS := [
 
 const BRANDS := {
 	"bikes": [
-		{"name": "Cannondale", "mono": "CD", "origin": "USA · PRO CARBON RACE", "tagline": "WorldTour SuperSix EVO race frames tuned for speed and crisp cornering.", "accent": Color("22c55e"), "art": "bike", "color": "green", "depth": 50},
-		{"name": "Canyon", "mono": "CY", "origin": "GERMANY · DIRECT ENGINEERING", "tagline": "Wind-tunnel Aeroad speed and all-day Endurace carbon performance.", "accent": Color("38bdf8"), "art": "bike", "color": "blue", "depth": 65},
-		{"name": "Wilier Triestina", "mono": "WT", "origin": "ITALY · EST. 1906 · ALABARDA", "tagline": "Iconic Italian climbing and aero frames steeped in Grand Tour heritage.", "accent": Color("ef4444"), "art": "bike", "color": "red", "depth": 45},
-		{"name": "Kinesis UK", "mono": "KN", "origin": "BRITAIN · PEAK DISTRICT BUILT", "tagline": "Razor-sharp British alloy crit and all-road machines built for UK lanes.", "accent": Color("f59e0b"), "art": "bike", "color": "orange", "depth": 35},
-		{"name": "Ribble Cycles", "mono": "RB", "origin": "LANCASHIRE · EST. 1897", "tagline": "British wind-tunnel Ultra SL R aero rockets and Endurance carbon racers.", "accent": Color("ec4899"), "art": "bike", "color": "sky", "depth": 60},
-		{"name": "Veloscape Works", "mono": "VW", "origin": "HOUSE ATELIER · CUSTOM & REWARDS", "tagline": "Custom steel silhouettes, starter frames, and challenge-unlocked specials.", "accent": Color("a78bfa"), "art": "bike", "color": "purple", "depth": 50},
+		{"name": "Cannondale", "mono": "CD", "logo": "logos/cannondale.png", "hero_bike": "bikes/bike_1_2.png", "origin": "USA · PRO CARBON RACE", "tagline": "WorldTour SuperSix EVO race frames tuned for speed and crisp cornering.", "accent": Color("22c55e"), "art": "bike", "color": "green", "depth": 50},
+		{"name": "Canyon", "mono": "CY", "logo": "logos/canyon.png", "hero_bike": "bikes/canyon_aeroad.png", "origin": "GERMANY · DIRECT ENGINEERING", "tagline": "Wind-tunnel Aeroad, featherweight Ultimate, and all-day Endurace carbon frames.", "accent": Color("38bdf8"), "art": "bike", "color": "blue", "depth": 65},
+		{"name": "Specialized", "mono": "SP", "logo": "logos/specialized.png", "hero_bike": "bikes/spec_tarmac_sl9.png", "origin": "CALIFORNIA · S-WORKS LAB", "tagline": "Tarmac SL9 Speed Sniffer aero, featherweight Aethos 2, and cobblestone Roubaix.", "accent": Color("dc2626"), "art": "bike", "color": "red", "depth": 50},
+		{"name": "Wilier Triestina", "mono": "WT", "logo": "logos/wilier.png", "hero_bike": "bikes/bike_2_0.png", "origin": "ITALY · EST. 1906 · ALABARDA", "tagline": "Iconic Italian climbing and aero frames steeped in Grand Tour heritage.", "accent": Color("ef4444"), "art": "bike", "color": "red", "depth": 45},
+		{"name": "Kinesis UK", "mono": "KN", "logo": "logos/kinesis.png", "hero_bike": "bikes/bike_0_0.png", "origin": "BRITAIN · PEAK DISTRICT BUILT", "tagline": "Razor-sharp British alloy crit and all-road machines built for UK lanes.", "accent": Color("f59e0b"), "art": "bike", "color": "orange", "depth": 35},
+		{"name": "Ribble Cycles", "mono": "RB", "logo": "logos/ribble.png", "hero_bike": "bikes/ribble_ultra.png", "origin": "LANCASHIRE · EST. 1897", "tagline": "British wind-tunnel Ultra SL R aero rockets and Ultra-Road all-road racers.", "accent": Color("ec4899"), "art": "bike", "color": "sky", "depth": 60},
+		{"name": "Veloscape Works", "mono": "VW", "logo": "logos/veloscape.png", "hero_bike": "bikes/basic.png", "origin": "HOUSE ATELIER · CUSTOM & REWARDS", "tagline": "Custom steel silhouettes, starter frames, and challenge-unlocked specials.", "accent": Color("a78bfa"), "art": "bike", "color": "sky", "depth": 32},
 	],
 	"jerseys": [
 		{"name": "Club Peloton", "mono": "CP", "origin": "LONDON · CLASSIC BREVET", "tagline": "Timeless merino hoops, chest bands, and British club tailoring.", "accent": Color("ec4899"), "art": "jersey", "color": "navy", "color2": "white", "pattern": "hoops"},
@@ -73,6 +74,97 @@ const SWATCH := {
 var store := "bikes"
 var selected_brand := ""
 var _msg := ""
+
+static var _shop_tex_cache := {}
+
+
+static func _shop_tex(rel_path: String) -> Texture2D:
+	if rel_path.is_empty():
+		return null
+	if _shop_tex_cache.has(rel_path):
+		return _shop_tex_cache[rel_path]
+	var res_path := "res://assets/ui/shop/" + rel_path
+	var loaded: Texture2D = null
+	if ResourceLoader.exists(res_path):
+		var r = load(res_path)
+		if r is Texture2D:
+			loaded = r
+	if loaded == null:
+		var abs_path := ProjectSettings.globalize_path(res_path)
+		if FileAccess.file_exists(abs_path):
+			var img := Image.load_from_file(abs_path)
+			if img != null and not img.is_empty():
+				img.generate_mipmaps()
+				loaded = ImageTexture.create_from_image(img)
+	_shop_tex_cache[rel_path] = loaded
+	return loaded
+
+
+## Subtle luminous dealership studio stage behind 3D bike PNG renders (so dark carbon frames pop cleanly).
+class StudioBackdrop extends Control:
+	var accent := Color("38bdf8")
+	var dark_bg := true
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		var r := Rect2(Vector2.ZERO, size)
+		if r.size.x < 10.0 or r.size.y < 10.0:
+			return
+		if dark_bg:
+			draw_rect(r, Color(0.07, 0.11, 0.18, 0.92), true)
+			var beam := PackedVector2Array([
+				Vector2(r.size.x * 0.08, 0),
+				Vector2(r.size.x * 0.92, 0),
+				Vector2(r.size.x * 0.74, r.size.y),
+				Vector2(r.size.x * 0.02, r.size.y),
+			])
+			draw_colored_polygon(beam, Color(accent.r, accent.g, accent.b, 0.11))
+		# Soft bright studio halo behind bike so black carbon & aero tubes have crisp silhouette separation
+		var cx := r.size.x * 0.50
+		var cy := r.size.y * 0.52
+		var rx := r.size.x * 0.44
+		var ry := r.size.y * 0.44
+		draw_set_transform(Vector2(cx, cy), 0.0, Vector2(1.0, ry / maxf(rx, 1.0)))
+		draw_circle(Vector2.ZERO, rx, Color(0.86, 0.92, 1.0, 0.14 if dark_bg else 0.11))
+		draw_circle(Vector2.ZERO, rx * 0.68, Color(0.92, 0.96, 1.0, 0.10 if dark_bg else 0.08))
+		draw_set_transform(Vector2.ZERO)
+		# Crisp ground shadow ellipse beneath tyres
+		draw_set_transform(Vector2(cx, r.size.y * 0.89), 0.0, Vector2(1.0, 0.14))
+		draw_circle(Vector2.ZERO, r.size.x * 0.38, Color(0.0, 0.0, 0.0, 0.42))
+		draw_set_transform(Vector2.ZERO)
+		if dark_bg:
+			draw_line(Vector2(0, r.size.y - 1), Vector2(r.size.x, r.size.y - 1), Color(1, 1, 1, 0.10), 1.5)
+
+
+static func _make_brand_crest(brand: Dictionary, accent: Color, sz: int) -> Control:
+	var logo_tex := _shop_tex(str(brand.get("logo", "")))
+	if logo_tex != null:
+		var tr := TextureRect.new()
+		tr.texture = logo_tex
+		tr.custom_minimum_size = Vector2(sz, sz)
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		tr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		return tr
+	var crest := PanelContainer.new()
+	crest.custom_minimum_size = Vector2(sz + 4, sz - 6)
+	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.add_theme_stylebox_override("panel", GtUI.pill_style(Color(accent.r, accent.g, accent.b, 0.22), accent, 2, 8, 8, 4))
+	var mono := Label.new()
+	mono.text = str(brand.get("mono", str(brand.get("name", "??")).left(2).to_upper()))
+	mono.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mono.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mono.add_theme_font_override("font", HudKit.num())
+	mono.add_theme_font_size_override("font_size", 22 if sz <= 52 else 26)
+	mono.add_theme_color_override("font_color", accent.lightened(0.25))
+	mono.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crest.add_child(mono)
+	return crest
 
 
 static func _swatch(name: String, fallback := Color("4b82c4")) -> Color:
@@ -581,25 +673,45 @@ func _make_brand_tile(brand: Dictionary, total_n: int, owned_n: int, min_price: 
 	btn.add_child(bar)
 
 	# Large showcase artwork on the right side of the tile
+	var hero_tex := _shop_tex(str(brand.get("hero_bike", "")))
 	var art_wrap := Control.new()
-	art_wrap.anchor_left = 0.50
+	art_wrap.anchor_left = 0.44 if hero_tex != null else 0.50
 	art_wrap.anchor_right = 1.0
 	art_wrap.anchor_top = 0.14
-	art_wrap.anchor_bottom = 0.84
-	art_wrap.offset_right = -16.0
+	art_wrap.anchor_bottom = 0.85
+	art_wrap.offset_right = -14.0
 	art_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(art_wrap)
 
-	var gfx := GearGraphic.new()
-	gfx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	gfx.kind = str(brand.get("art", "bike"))
-	gfx.primary = _swatch(str(brand.get("color", "blue")), accent)
-	gfx.secondary = _swatch(str(brand.get("color2", "white")), Color.WHITE)
-	gfx.accent = accent
-	gfx.pattern = str(brand.get("pattern", "plain"))
-	gfx.depth_mm = float(brand.get("depth", 45.0))
-	gfx.tan_wall = str(brand.get("tyre", "black")) == "tan"
-	art_wrap.add_child(gfx)
+	if hero_tex != null:
+		var sbg := StudioBackdrop.new()
+		sbg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sbg.accent = accent
+		sbg.dark_bg = false
+		art_wrap.add_child(sbg)
+		var b_tr := TextureRect.new()
+		b_tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		b_tr.offset_left = 4.0
+		b_tr.offset_right = -4.0
+		b_tr.offset_top = 4.0
+		b_tr.offset_bottom = -8.0
+		b_tr.texture = hero_tex
+		b_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		b_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		b_tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		b_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		art_wrap.add_child(b_tr)
+	else:
+		var gfx := GearGraphic.new()
+		gfx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		gfx.kind = str(brand.get("art", "bike"))
+		gfx.primary = _swatch(str(brand.get("color", "blue")), accent)
+		gfx.secondary = _swatch(str(brand.get("color2", "white")), Color.WHITE)
+		gfx.accent = accent
+		gfx.pattern = str(brand.get("pattern", "plain"))
+		gfx.depth_mm = float(brand.get("depth", 45.0))
+		gfx.tan_wall = str(brand.get("tyre", "black")) == "tan"
+		art_wrap.add_child(gfx)
 
 	# Left column: Crest + Brand Title + Tagline + Bottom Stats & CTA
 	var pad := MarginContainer.new()
@@ -622,20 +734,7 @@ func _make_brand_tile(brand: Dictionary, total_n: int, owned_n: int, min_price: 
 	crest_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(crest_row)
 
-	var crest := PanelContainer.new()
-	crest.custom_minimum_size = Vector2(52, 42)
-	crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crest.add_theme_stylebox_override("panel", GtUI.pill_style(Color(accent.r, accent.g, accent.b, 0.22), accent, 2, 8, 8, 4))
-	var mono := Label.new()
-	mono.text = str(brand.get("mono", bname.left(2).to_upper()))
-	mono.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mono.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	mono.add_theme_font_override("font", HudKit.num())
-	mono.add_theme_font_size_override("font_size", 22)
-	mono.add_theme_color_override("font_color", accent.lightened(0.25))
-	mono.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crest.add_child(mono)
-	crest_row.add_child(crest)
+	crest_row.add_child(_make_brand_crest(brand, accent, 50))
 
 	var origin_l := Label.new()
 	origin_l.text = str(brand.get("origin", ""))
@@ -662,7 +761,7 @@ func _make_brand_tile(brand: Dictionary, total_n: int, owned_n: int, min_price: 
 	col.add_child(tag_box)
 	var tag_l := Label.new()
 	tag_l.anchor_left = 0.0
-	tag_l.anchor_right = 0.49
+	tag_l.anchor_right = 0.44 if hero_tex != null else 0.49
 	tag_l.anchor_top = 0.0
 	tag_l.anchor_bottom = 1.0
 	tag_l.text = str(brand.get("tagline", ""))
@@ -753,19 +852,7 @@ func _build_brand_detail(profile: Dictionary, items: Array) -> void:
 		refresh())
 	hb.add_child(back_b)
 
-	var crest := PanelContainer.new()
-	crest.custom_minimum_size = Vector2(58, 50)
-	crest.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	crest.add_theme_stylebox_override("panel", GtUI.pill_style(Color(accent.r, accent.g, accent.b, 0.24), accent, 2, 10, 8, 4))
-	var mono := Label.new()
-	mono.text = str(bmeta.get("mono", selected_brand.left(2).to_upper()))
-	mono.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	mono.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	mono.add_theme_font_override("font", HudKit.num())
-	mono.add_theme_font_size_override("font_size", 26)
-	mono.add_theme_color_override("font_color", accent.lightened(0.28))
-	crest.add_child(mono)
-	hb.add_child(crest)
+	hb.add_child(_make_brand_crest(bmeta, accent, 62))
 
 	var tv := VBoxContainer.new()
 	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -878,47 +965,67 @@ func _make_item_card(item: Dictionary, profile: Dictionary, owned: bool, equippe
 	root.add_theme_constant_override("separation", 0)
 	card.add_child(root)
 
-	# 1. Top visual preview stage (128 px)
+	# 1. Top visual preview stage (154 px for real 3D bike renders, 128 px for apparel/gear)
+	var slot := str(item.get("slot", "bike"))
+	var bike_tex := _shop_tex("bikes/" + str(item.get("id", "")) + ".png") if slot == "bike" else null
 	var stage := Control.new()
-	stage.custom_minimum_size = Vector2(0, 128)
+	stage.custom_minimum_size = Vector2(0, 156 if bike_tex != null else 128)
 	stage.clip_contents = true
 	root.add_child(stage)
 
-	var gfx := GearGraphic.new()
-	gfx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	gfx.subtle_bg = true
-	gfx.accent = accent
-	var slot := str(item.get("slot", "bike"))
-	match slot:
-		"bike":
-			gfx.kind = "bike"
-			gfx.primary = _swatch(str(item.get("preview_color", "blue")), accent)
-			gfx.depth_mm = 55.0 if str(item.get("tier", "")) == "pro" else (42.0 if str(item.get("tier", "")) == "mid" else 30.0)
-		"jersey":
-			gfx.kind = "jersey"
-			gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "blue"))), accent)
-			gfx.secondary = _swatch(str(item.get("preview_color2", "white")), Color.WHITE)
-			gfx.pattern = str(item.get("preview_pattern", "plain"))
-		"shorts":
-			gfx.kind = "bibs"
-			gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "black"))), Color("20252d"))
-		"wheels", "tyres":
-			gfx.kind = "wheel"
-			gfx.depth_mm = float(item.get("preview_depth", 45))
-			gfx.tan_wall = str(item.get("preview_tyre", "black")) == "tan"
-		"helmet":
-			gfx.kind = "helmet"
-			gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "blue"))), accent)
-		"shoes":
-			gfx.kind = "shoes"
-			gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "white"))), Color.WHITE)
-		"glasses":
-			gfx.kind = "glasses"
-			gfx.primary = _swatch(str(item.get("preview_color", "blue")), accent)
-		"frame_paint":
-			gfx.kind = "paint"
-			gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "red"))), accent)
-	stage.add_child(gfx)
+	if bike_tex != null:
+		var sbg := StudioBackdrop.new()
+		sbg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		sbg.accent = accent
+		sbg.dark_bg = true
+		stage.add_child(sbg)
+		var b_tr := TextureRect.new()
+		b_tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		b_tr.offset_left = 14.0
+		b_tr.offset_right = -14.0
+		b_tr.offset_top = 12.0
+		b_tr.offset_bottom = -8.0
+		b_tr.texture = bike_tex
+		b_tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		b_tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		b_tr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		b_tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		stage.add_child(b_tr)
+	else:
+		var gfx := GearGraphic.new()
+		gfx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		gfx.subtle_bg = true
+		gfx.accent = accent
+		match slot:
+			"bike":
+				gfx.kind = "bike"
+				gfx.primary = _swatch(str(item.get("preview_color", "blue")), accent)
+				gfx.depth_mm = 55.0 if str(item.get("tier", "")) == "pro" else (42.0 if str(item.get("tier", "")) == "mid" else 30.0)
+			"jersey":
+				gfx.kind = "jersey"
+				gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "blue"))), accent)
+				gfx.secondary = _swatch(str(item.get("preview_color2", "white")), Color.WHITE)
+				gfx.pattern = str(item.get("preview_pattern", "plain"))
+			"shorts":
+				gfx.kind = "bibs"
+				gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "black"))), Color("20252d"))
+			"wheels", "tyres":
+				gfx.kind = "wheel"
+				gfx.depth_mm = float(item.get("preview_depth", 45))
+				gfx.tan_wall = str(item.get("preview_tyre", "black")) == "tan"
+			"helmet":
+				gfx.kind = "helmet"
+				gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "blue"))), accent)
+			"shoes":
+				gfx.kind = "shoes"
+				gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "white"))), Color.WHITE)
+			"glasses":
+				gfx.kind = "glasses"
+				gfx.primary = _swatch(str(item.get("preview_color", "blue")), accent)
+			"frame_paint":
+				gfx.kind = "paint"
+				gfx.primary = _swatch(str(item.get("preview_color", item.get("appearance_id", "red"))), accent)
+		stage.add_child(gfx)
 
 	# Overlay badges on preview stage (Tier top-left, Equipped/Owned top-right)
 	var tier_s := str(item.get("tier", slot)).to_upper()

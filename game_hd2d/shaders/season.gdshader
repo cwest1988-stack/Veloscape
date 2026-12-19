@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // The seasonal vegetation kit (tools/blender/vegetation_kit.py; owner, 15 Nov 2026: "change in
 // seasons mode"). One atlas (assets/textures/vegetation_atlas.png) for every model; UV2.x says what a
 // face is, UV2.y is a random number per leaf cluster / stone. The global `season` runs 0 spring,
@@ -134,15 +135,19 @@ void fragment() {
 		col = mix(col, vec3(0.20, 0.30, 0.10) * (0.8 + 0.4 * r), moss * (0.35 + 0.15 * bell(s, 0.2, 1.4)));
 	}
 	// frost and snow on top in winter
-	float w = smoothstep(3.0, 3.25, s) * (1.0 - smoothstep(3.8, 3.97, s));
-	float up = smoothstep(0.3, 0.8, wn.y);
-	if (kind == 3) {
-		col = mix(col, vec3(0.90, 0.92, 0.96), w * up * 0.85);
-	} else if (kind == 0 || kind == 8) {
-		col = mix(col, vec3(0.80, 0.82, 0.86), w * smoothstep(0.55, 0.95, wn.y) * 0.4);
-	} else if (kind == 2 || kind == 7 || kind == 6) {
-		// only a light frosting on leaves (strong, it read as blossom)
-		col = mix(col, vec3(0.80, 0.84, 0.88), w * smoothstep(0.6, 0.95, wn.y) * 0.22);
+	float w = winter_snow_factor(season);
+	float up = smoothstep(0.30, 0.78, wn.y);
+	if (w > 0.001) {
+		vec3 s_col = ws_snow_color(v_world, wn.y);
+		if (kind == 3) {
+			col = mix(col, s_col, w * up * 0.92);
+		} else if (kind == 0 || kind == 8) {
+			col = mix(col, s_col, w * smoothstep(0.45, 0.88, wn.y) * 0.78);
+		} else if (kind == 2 || kind == 7 || kind == 6 || core) {
+			col = mix(col, s_col, w * smoothstep(0.40, 0.85, wn.y) * 0.82);
+		} else {
+			col = mix(col, s_col, w * smoothstep(0.50, 0.90, wn.y) * 0.65);
+		}
 	}
 	if (leafy) {
 		ALPHA = tex.a;

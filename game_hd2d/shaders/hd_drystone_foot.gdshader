@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 // HD-2D: the plants along a drystone wall's feet (scripts/hd_walls.gd; ref 12: long grass, campion, white stitchwort,
 // buttercups, nettles at the foot of every wall). One cut-out pixel-art cell per instance from wfoot_atlas.png
 // (tools/make_wall_pixel_art.py, 32 texels per metre), a quad standing on its spot that turns about the vertical to
@@ -63,6 +64,11 @@ void fragment() {
 		float l = dot(col, vec3(0.30, 0.59, 0.11));
 		vec3 straw = vec3(l) * vec3(1.55, 1.25, 0.62) + vec3(0.010, 0.008, 0.0);
 		col = mix(col, straw, k * 0.8);
+	}
+	float f_wk = winter_snow_factor(season);
+	if (f_wk > 0.001) {
+		float tip = smoothstep(0.75, 0.12, UV.y);
+		col = mix(col, vec3(0.84, 0.89, 0.96), f_wk * mix(0.35, 0.88, tip));
 	}
 	ALBEDO = col * v_inst.r;
 	ROUGHNESS = 1.0;

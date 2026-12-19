@@ -1,17 +1,21 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
 
 // Voxel Village buildings (scripts/voxel_houses.gd):
 // - albedo_tex holds the daytime / unlit look (baked-lit windows replaced with dark reflective glass).
 // - glow_tex holds the warm interior window / porch-lamp / shopfront mask (all windows eligible).
 // - UV2 = (cluster_id, night_lit_probability) per discrete window/door/lamp/shopfront cluster.
 // Windows stay strictly unlit during daytime (night == 0) and illuminate randomly per window per house at night.
+// In winter (season ~ 3.0..3.9), snow blankets roofs, chimneys, dormers, porches, sills, and front lawns.
 uniform sampler2D albedo_tex : source_color, filter_nearest_mipmap_anisotropic, repeat_enable;
 uniform sampler2D glow_tex : source_color, filter_nearest_mipmap_anisotropic, repeat_enable;
-global uniform float night; // 0 day .. 1 full night (sky_env.gd)
+global uniform float night;  // 0 day .. 1 full night (sky_env.gd)
+global uniform float season; // 0 spring .. 3 winter
 
 varying vec3 v_world;
+varying vec3 v_wn;
 varying flat vec3 v_origin;
 varying flat float v_win_id;
 varying flat float v_win_prob;
@@ -32,6 +36,7 @@ vec3 house_cell(vec3 o) {
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	v_ly = VERTEX.y;
 	v_origin = MODEL_MATRIX[3].xyz;
 	v_win_id = UV2.x;
@@ -76,9 +81,35 @@ void fragment() {
 	}
 
 	float glass_mask = smoothstep(0.02, 0.12, glow_k);
-	ALBEDO = mix(alb, lit_pane, glass_mask * lit);
+	vec3 out_alb = mix(alb, lit_pane, glass_mask * lit);
+	float out_rough = mix(0.88, mix(0.22, 0.45, lit), glass_mask);
+	float out_spec = mix(0.25, 0.55, glass_mask * (1.0 - lit));
+
+	// Winter snow on roofs, chimneys, porches, dormers, sills, garden walls, and snowy front lawns
+	float wk = winter_snow_factor(season);
+	if (wk > 0.001 && glass_mask < 0.25) {
+		vec3 wn = normalize(v_wn);
+		float snow_amt = 0.0;
+		if (v_ly > 0.32) {
+			// Elevated upward surfaces: roofs, eaves, porches, dormers, chimneys, sills, garden wall tops
+			snow_amt = ws_top_mask(v_world, wn.y, 0.42, 0.72, season) * 0.94;
+		} else if (wn.y > 0.65) {
+			// Ground inside voxel plot: blanket lawns/hedges fully; dust driveways/paths lightly
+			bool is_grass = (alb.g > alb.r * 1.03 && alb.g > alb.b * 1.02);
+			float patch_n = ws_noise(v_world.xz * 0.42 + vec2(3.7, 1.9));
+			snow_amt = wk * (is_grass ? 0.92 : smoothstep(0.30, 0.78, patch_n) * 0.45);
+		}
+		if (snow_amt > 0.001) {
+			vec3 sc = ws_snow_color(v_world, max(wn.y, 0.5));
+			out_alb = mix(out_alb, sc, snow_amt);
+			out_rough = mix(out_rough, 0.72, snow_amt);
+			out_spec = mix(out_spec, 0.35, snow_amt);
+		}
+	}
+
+	ALBEDO = out_alb;
 	METALLIC = 0.0;
-	ROUGHNESS = mix(0.88, mix(0.22, 0.45, lit), glass_mask);
-	SPECULAR = mix(0.25, 0.55, glass_mask * (1.0 - lit));
+	ROUGHNESS = out_rough;
+	SPECULAR = out_spec;
 	EMISSION = reveal_color.rgb * rv_m.y * 1.3 + lit_pane * lit * 1.35;
 }

@@ -384,7 +384,8 @@ static func draw_stat_cell(ci: CanvasItem, r: Rect2, label: String, value: Strin
 static func style_px_button(b: Button, active: bool, day := false, danger := false) -> void:
 	b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	b.add_theme_font_override("font", PixelFont.ui_font())
-	b.add_theme_font_size_override("font_size", 14)
+	var fsz := 18 if (Settings != null and Settings.ui_font == "jersey15") else (14 if (Settings != null and Settings.ui_font == "classic") else 16)
+	b.add_theme_font_size_override("font_size", fsz)
 	var bg_n: Color
 	var bg_h: Color
 	var bg_p: Color

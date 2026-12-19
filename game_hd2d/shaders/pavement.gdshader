@@ -2,6 +2,8 @@ shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
 #include "res://shaders/pixel.gdshaderinc"
+#include "res://shaders/winter_snow.gdshaderinc"
+global uniform float season;
 // Town pavements (road.gd _pavements): granite kerb stones along the road edge, then concrete flags.
 //   UV.x = metres back from the top front edge of the kerb (negative down the kerb face)
 //   UV.y = distance along the route (m)
@@ -239,6 +241,22 @@ void fragment() {
 		vec3 bb = dp2p * du1.y + dp1p * du2.y;
 		float inv = inversesqrt(max(max(dot(tt, tt), dot(bb, bb)), 1e-12));
 		NORMAL = normalize(tt * inv * nm.x - bb * inv * nm.y + nn * nm.z);
+		// Winter snow on town pavements: full snow on grass verges & banks, drifted snow edges on footway/kerb
+		float p_wk = winter_snow_factor(season);
+		if (p_wk > 0.001 && !is_skirt && u >= -0.02) {
+			float p_n = ws_noise(v_world.xz * 0.48 + vec2(5.1, 2.3));
+			float sn_p = 0.0;
+			if (is_verge || is_bank) {
+				sn_p = p_wk * mix(0.82, 0.96, p_n);
+			} else {
+				// Drifted snow hugging the kerb edge & garden wall edge, lighter dusted footpath along the middle
+				float edge_k = max(1.0 - smoothstep(0.0, 0.42, u), smoothstep(back - 0.55, back, u));
+				sn_p = p_wk * clamp(edge_k * 0.85 + smoothstep(0.38, 0.82, p_n) * 0.42, 0.0, 0.90);
+			}
+			col = mix(col, ws_snow_color(v_world, 1.0), sn_p);
+			rough = mix(rough, 0.72, sn_p);
+			spec = mix(spec, 0.34, sn_p);
+		}
 		ALBEDO = px_quant(col, pcell, pk);
 		ROUGHNESS = clamp(rough, 0.45, 1.0);
 		SPECULAR = spec;
@@ -256,7 +274,12 @@ void fragment() {
 			vec3 guv = vec3(wo_uv(px_snap(v_world.xz, gk), 2.5), 0.0);   // (world_origin: journeys)
 			g = mix(texture(grass_tex, guv).rgb, textureLod(grass_tex, guv, 0.0).rgb, gk) * grass_tint;   // (mipmapped once the texels are under a pixel: no shimmer)
 		}
-		ALBEDO = g * (0.88 + 0.24 * n1);
+		float p_wk2 = winter_snow_factor(season);
+		vec3 vg = g * (0.88 + 0.24 * n1);
+		if (p_wk2 > 0.001) {
+			vg = mix(vg, ws_snow_color(v_world, 1.0), p_wk2 * 0.92);
+		}
+		ALBEDO = vg;
 		ROUGHNESS = 0.95;
 		SPECULAR = 0.2;
 		EMISSION = reveal_color.rgb * rv_m.y * 1.2;
@@ -309,6 +332,13 @@ void fragment() {
 			col = mix(col,vec3(0.125,0.12,0.122)*(0.83+0.26*grit),wear*(cut>0.26 ? 0.94:0.66));
 		}
 		if (u > PAVE_W-0.15 && grit>0.62) col *= mix(vec3(1.0),vec3(0.47,0.62,0.31),wear);
+	}
+	float p_wk3 = winter_snow_factor(season);
+	if (p_wk3 > 0.001 && u >= -0.02) {
+		float p_n3 = ws_noise(v_world.xz * 0.48 + vec2(5.1, 2.3));
+		float edge_k3 = max(1.0 - smoothstep(0.0, 0.42, u), smoothstep(PAVE_W - 0.55, PAVE_W, u));
+		float sn_p3 = p_wk3 * clamp(edge_k3 * 0.85 + smoothstep(0.38, 0.82, p_n3) * 0.40, 0.0, 0.90);
+		col = mix(col, ws_snow_color(v_world, 1.0), sn_p3);
 	}
 	ALBEDO = col;
 	ROUGHNESS = 0.88;

@@ -36,7 +36,7 @@ var jersey_color2 := "auto"        # the pattern's second colour: "auto" (white 
 # (owner, 6 Dec 2026: "Remove all cyclist models except pixel man and women": Clive and the hd_cyclist builds are in
 # archive/assets/models/rider; a saved choice of one of them falls back to the pixel man)
 const RIDER_MODELS := ["pixel_m", "pixel_f"]
-const BIKE_MODELS := ["supersix_54", "rb_road", "canyon_endurace", "kinesis_aithein", "wilier", "gif_road"]   # (gif_road: Rider.GIF_BIKE)      # (bike_54 removed 20 Nov 2026, owner)
+const BIKE_MODELS := ["supersix_54", "rb_road", "canyon_endurace", "canyon_ultimate", "canyon_aeroad", "ribble_ultra_slr", "ribble_ultra_road", "specialized_tarmac_sl9", "specialized_aethos_2", "specialized_roubaix", "kinesis_aithein", "wilier", "gif_road"]   # (gif_road: Rider.GIF_BIKE)      # (bike_54 removed 20 Nov 2026, owner)
 var rider_model := "pixel_m"       # the pixel man (pixel_cyclist_m) or the pixel woman ("pixel_f", pixel_cyclist_f)
 var rider_clive_v1 := false        # saved once the one-time switch back to Clive has been made (load_settings)
 var rider_clive_web_v1 := false    # the same for a browser's saved settings (web build; Clive joined it 4 Dec 2026)
@@ -99,6 +99,9 @@ var hud_climb_card := true         # show the climb / segment card when on one
 var hud_charts := false            # the four rolling 3-minute charts
 var hud_opacity := 0.82            # panel background opacity, 0.6-1.0
 var hud_accent := "#FF8A1F"        # accent colour (power number, ridden route, pause button)
+const UI_FONTS := ["oxanium", "clean", "jersey15", "classic"]
+const UI_FONT_NAMES := ["Oxanium Tech", "Clean Sans", "Jersey 15", "Classic LCD"]
+var ui_font := "oxanium"           # active UI & computer typeface (one of UI_FONTS)
 # Intervals.icu (intervals.gd): upload each finished ride.
 var intervals_auto := false        # upload automatically when a ride ends
 var intervals_athlete_id := ""     # blank = the athlete the API key belongs to
@@ -222,6 +225,8 @@ func load_settings() -> void:
 		bike_model = BIKE_MODELS[0]
 	if not JERSEY_PATTERNS.has(jersey_pattern):
 		jersey_pattern = JERSEY_PATTERNS[0]
+	if not UI_FONTS.has(ui_font):
+		ui_font = UI_FONTS[0]
 	# (a file from before the rim-depth choice: the depth its wheel set had)
 	if not cf.has_section_key("settings", "wheel_depth") or not WHEEL_DEPTHS.has(wheel_depth):
 		wheel_depth = "50" if wheel_set == "deep" else "35"
@@ -248,6 +253,13 @@ func load_settings() -> void:
 var _kit_saved := {}
 func _kit_args() -> void:
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--font="):
+			var fk := a.trim_prefix("--font=").strip_edges().to_lower()
+			if UI_FONTS.has(fk):
+				if not _kit_saved.has("ui_font"):
+					_kit_saved["ui_font"] = ui_font
+				ui_font = fk
+			continue
 		if not a.begins_with("--kit="):
 			continue
 		for kv in a.trim_prefix("--kit=").split(","):
@@ -270,7 +282,7 @@ func _keys() -> Array:
 		"sock_color", "glasses", "glasses_frame", "frame_color", "jersey_pattern", "jersey_color2", "rider_model", "bike_model", "bike_mass", "ftp", "max_hr", "trainer_difficulty", "trainer_fill", "cda", "crr", "quality",
 		"time_of_day", "clouds", "python_path", "bridge_port", "game_port", "start_bridge", "show_fps",
 		"texture_resolution", "reveal_side", "reveal_ahead", "reveal_behind", "scanned_walls", "retro_filter", "retro_strength", "upscale", "gi", "season_mode", "weather", "last_world",
-		"units", "hud_minimap", "hud_map_zoom", "hud_climb_card", "hud_charts", "hud_opacity", "hud_accent",
+		"units", "hud_minimap", "hud_map_zoom", "hud_climb_card", "hud_charts", "hud_opacity", "hud_accent", "ui_font",
 		"intervals_auto", "intervals_athlete_id", "intervals_api_key", "stop_brake", "wheel_set", "lead_in_km", "rider_revert_anim_v1", "rider_clive_v1", "rider_clive_web_v1", "wheel_depth", "tyre_wall", "low_power"]
 
 ## Folder that holds worlds/, rides/, assets/, builder/ and bridge/.
