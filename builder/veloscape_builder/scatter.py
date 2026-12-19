@@ -17,6 +17,7 @@ from . import roadside as rs
 from . import houses as hs
 from . import plan as pl
 from . import regions as regmod
+from . import water_clear as wclear
 from .plan import Gate
 from .gpx import SPACING
 from .noise import Noise, hash01, smoothstep
@@ -292,13 +293,35 @@ class TileScatter:
         return x, z
 
     def _river_clear(self, x, z, extra):
-        if self.water is None or self.water.river_tree is None:
+        """Points more than `extra` m past a river's bank, and always outside the ribbon the game draws (V-013:
+        width / 2 + water_clear.GAME_PAD). Measured to the line between the river's points (it was the nearest point)."""
+        wc = self.water_clear
+        if wc is None or wc.tree is None:
             return np.ones(len(x), bool)
-        d, idx = self.water.river_tree.query(np.column_stack([x, z]), distance_upper_bound=40)
-        ok = np.ones(len(x), bool)
-        hit = np.isfinite(d)
-        ok[hit] = d[hit] > self.water.river_data[idx[hit], 3] / 2 + extra
-        return ok
+        return wc.river_gap(x, z, 40.0) > max(extra, wclear.GAME_PAD)
+
+    @property
+    def water_clear(self):
+        """The water the game draws (water_clear.WaterClear; None without water): V-013, nothing built in it."""
+        return wclear.WaterClear.of(self.water)
+
+    def _wet(self, quad, clearance=True) -> bool:
+        """A footprint in or by the water the game draws (within its bank clearance: water_clear.CLEARANCE). Its base,
+        for a lake's height rule: the lowest ground under its corners."""
+        wc = self.water_clear
+        if wc is None:
+            return False
+        q = np.asarray(quad, np.float64)
+        return not wc.quad_clear(q, clearance=clearance, y=float(np.min(self.sampler(q[:, 0], q[:, 1]))))
+
+    def _dry(self, x, z, y=None):
+        """Per point: not in the water the game draws (V-013; y: its base, for a lake's height rule). Trees, bushes,
+        lawn, moor shrubs and boundary pieces there are left out as they are added, after every random draw, so nothing
+        else in the tile moves."""
+        wc = self.water_clear
+        if wc is None:
+            return np.ones(len(np.atleast_1d(x)), bool)
+        return wc.points_clear(x, z, 0.0, y)
 
     # -- buildings ---------------------------------------------------------
     def buildings(self):
@@ -334,6 +357,17 @@ class TileScatter:
         corners = np.array([[cx + c * a - s * b, cz + s * a + c * b] for a, b in
                             ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))])
         if self._footprint_on_road(corners):
+            return None
+        if self._wet(corners):
+            # (V-013) not in or by the water; the same draws as a building made, so the rest of the tile is as it was
+            if wall_col is None:
+                self._wall_colour()
+            if roof != "flat":
+                if pitch is None:
+                    self.rng.uniform(14, 20) if roof == "barn" else self.rng.uniform(33, 44)
+                if roof_col is None:
+                    self._roof_colour("metal" if roof == "barn" else None)
+            self._count("skip: water (building)")
             return None
         self._mark_block(corners, grow=1)
         hs_ = self.sampler(corners[:, 0], corners[:, 1])
@@ -377,7 +411,7 @@ class TileScatter:
         hx, hz = length / 2, depth / 2
         corners = np.array([[cx + c * a - s * b, cz + s * a + c * b] for a, b in
                             ((-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz))])
-        if self._footprint_on_road(corners, margin=0.2):
+        if self._footprint_on_road(corners, margin=0.2) or self._wet(corners, clearance=False):
             return
         self._mark_block(corners, grow=0)
         if not hasattr(self, "slabs"):
@@ -456,6 +490,7 @@ class TileScatter:
             # proper farm shed (game props shader style 3) with a second, lower one beside it.
             cards = [c for c in (hs.load_models().get("detached") or []) if c.get("kit")]
             done = False
+            self._model_why = ""
             if cards and self.regions is not None:
                 # British worlds: the farmhouse in the house palette where it stands, from a stream of its own
                 # (never the tile's, so the region's palette moves nothing else in the tile)
@@ -474,7 +509,9 @@ class TileScatter:
                 wall = 6 if (self.style == "stone" or rng.random() < 0.35) else int(rng.choice([0, 1, 4]))
                 done = self._emit_model(card, fm, np.array([ca, sa]), away, rng=rng,
                                         finish=(wall, int(rng.choice([0, 2])), int(rng.integers(8)), 3))
-            if not done:
+            if not done and self._model_why != "water":
+                # (V-013: a farmhouse refused for the water gets no box in its place, so the tile's draws are as
+                # before, when it was built there)
                 self._emit_rect(cx, cz, rng.uniform(10, 13), rng.uniform(6.5, 8), ang, rng.uniform(5, 6), "gable")
             bc = BARN_COLOURS[int(rng.integers(len(BARN_COLOURS)))]
             g = float(rng.uniform(0.9, 1.08))
@@ -607,7 +644,7 @@ class TileScatter:
         if float(gh.max() - gh.min()) > 3.0:
             return "steep"
         if not self._emit_model(card, fm, xdir, nrm, rng=rng):
-            return "road"
+            return self._model_why or "road"
         self._mark_block(np.array([quad[0] - nrm * (front + 0.3), quad[1] - nrm * (front + 0.3), quad[2], quad[3]]),
                          grow=0, mask=self.plots)
         self._count("corner house (model %s)" % card.get("name", card["type"].split(":")[-1]))
@@ -743,6 +780,13 @@ class TileScatter:
             if (self.cls[r, c] == WATER).any():
                 why = "water"
                 continue
+            # (V-013) nor in or by the water the game draws, rivers and canals too: the plot's whole ground, to the
+            # back of a Voxel Village plot when the game draws its houses as those
+            vb = max(v1, v0 + wclear.voxel_depth(plot.kind)) if plot.model else v1
+            if self._wet(np.array([p0 + t * -0.8 + nrm * v0, p0 + t * (chord + 0.8) + nrm * v0,
+                                   p0 + t * (chord + 0.8) + nrm * vb, p0 + t * -0.8 + nrm * vb])):
+                why = "water"
+                continue
             # Taken by another plot (the layout never overlaps them, but plots fan together on the
             # inside of a bend). Tested 1 m inside this plot's ends, against exact footprints: the
             # scatter mask has a 2 m margin and flagged every neighbour across a side passage.
@@ -766,9 +810,10 @@ class TileScatter:
             return
         if plot.model:
             if not self._build_model(plot, n, frame, rng):
-                self._count("skip: side road")
+                water = self._model_why == "water"
+                self._count("skip: water" if water else "skip: side road")
                 if plot.kind in hs.LANDMARKS:
-                    self._landmark(plot, False, "another house / a road in the way")
+                    self._landmark(plot, False, "in or by the water" if water else "another house / a road in the way")
                 return
             card = hs.model_card(plot.kind, plot.variant)
             self._count("%s (model %s)" % (plot.kind, card.get("name", card["type"].split(":")[-1])))
@@ -837,7 +882,9 @@ class TileScatter:
         front_mid: the middle of its front edge; xdir: local +X; away: unit vector from the road
         (the building reaches that way). turn: face away from the road. False if it would stand on
         a road (nothing placed). rng: a slight tint per house (weathered brick, cleaner render),
-        so a street of the same model isn't a row of copies (scan.gdshader instance_tint)."""
+        so a street of the same model isn't a row of copies (scan.gdshader instance_tint). self._model_why: why the
+        last one was refused ("road" / "water"; "" when built)."""
+        self._model_why = ""
         width, depth = float(card["width"]), float(card["depth"])
         zdir = -away                                  # local +Z looks back at the road
         if turn:
@@ -847,8 +894,15 @@ class TileScatter:
         corners = np.array([front_mid - xdir * width / 2, front_mid + xdir * width / 2,
                             front_mid + xdir * width / 2 + back * depth, front_mid - xdir * width / 2 + back * depth])
         if self._footprint_on_road(corners) or self._quad_taken(corners):   # on a road, or on another house
+            self._model_why = "road"
             return False
-        self._mark_block(corners, grow=1)
+        # (V-013) not in or by the water: the ground the game gives it (its plot, front garden and all)
+        wet = self._wet(wclear.plot_quad(card, front_mid, xdir, zdir))
+        if wet:
+            self._model_why = "water"
+            self._count("skip: water (house)")
+        else:
+            self._mark_block(corners, grow=1)
         # Ground at each end: the lower of its front and back corners, so no edge hangs in the air
         # (on the level plots by the road they are all the same).
         hc = self.sampler(corners[:, 0], corners[:, 1])
@@ -860,12 +914,13 @@ class TileScatter:
         # ground of the edge facing the street, so the house stands at street level, cut into the hill.
         street = corners[2:4] if turn else corners[0:2]
         lvl = float(np.mean(self.sampler(street[:, 0], street[:, 1])))
-        if not hasattr(self, "pads"):
-            self.pads = []
-        self.pads.append((np.asarray(corners, np.float64), lvl))
-        if not hasattr(self, "model_quads"):
-            self.model_quads = []
-        self.model_quads.append(np.asarray(corners, np.float64))
+        if not wet:
+            if not hasattr(self, "pads"):
+                self.pads = []
+            self.pads.append((np.asarray(corners, np.float64), lvl))
+            if not hasattr(self, "model_quads"):
+                self.model_quads = []
+            self.model_quads.append(np.asarray(corners, np.float64))
         tint = [1.0, 1.0, 1.0, 1.0]
         if card.get("kit"):
             r = rng if rng is not None else self.rng
@@ -874,6 +929,8 @@ class TileScatter:
             b = float(rng.uniform(0.88, 1.04))
             warm = float(rng.uniform(-0.035, 0.035))
             tint = [min(1.0, b * (1.0 + warm)), min(1.0, b), min(1.0, b * (1.0 - warm)), 1.0]
+        if wet:
+            return False             # (after the same draws as a house made: the rest of the stream is as it was)
         self.inst.add(card["type"], [[xdir[0], slope, xdir[1]]], [[0.0, 1.0, 0.0]], [[zdir[0], 0.0, zdir[1]]],
                       [[front_mid[0] - self.ox, y, front_mid[1] - self.oz]], [tint])
         return True
@@ -885,6 +942,7 @@ class TileScatter:
         along until it no longer overlaps (terraces step round a bend: touching at the front on the
         outside, at the back on the inside). Houses that would run past the plot's end are left
         out. A model with "front" < 0 brings its own strip of pavement, which tucks under ours."""
+        self._model_why = ""
         card = hs.model_card(plot.kind, plot.variant)
         if card.get("kit"):
             return self._build_kit(plot, n, F, rng, card)
@@ -1939,6 +1997,7 @@ class TileScatter:
             lavender = np.zeros(n, bool)
             heather &= rng.random(n) < self.regions.rule("moor_cover", x, z)
         yaw = rng.uniform(0, 2 * np.pi, n)
+        dry = self._dry(x, z, h)             # (V-013: left out as they are added)
         for kind, mk, hgt, wid in (("heather", heather, (0.28, 0.6), (1.6, 2.6)),
                                    ("lavender", lavender, (0.42, 0.75), (1.1, 1.6)),
                                    ("gorse", gorse, (0.7, 1.5), (1.0, 1.5))):
@@ -1954,7 +2013,8 @@ class TileScatter:
                 old = rng.random(k) < 0.22
                 tint[old, :3] *= np.array([0.95, 0.78, 0.62])
             O = np.column_stack([x[mk] - self.ox, h[mk] - 0.06 * sy, z[mk] - self.oz])
-            self.inst.add(kind, X, Y, Z, O, tint)
+            d = dry[mk]
+            self.inst.add(kind, X[d], Y[d], Z[d], O[d], tint[d])
 
     # -- vegetation ----------------------------------------------------------
     def trees(self):
@@ -2039,8 +2099,9 @@ class TileScatter:
         O = np.column_stack([x - self.ox, h - 0.02, z - self.oz])
         col = np.column_stack([self.rng.uniform(0.72, 0.95, n), self.rng.uniform(1.0, 1.2, n),
                                self.rng.uniform(0.62, 0.85, n), np.ones(n)])
-        self.inst.add("lawn_grass", X, Y, Z, O, col)
-        self._count("lawn grass", n)
+        dry = self._dry(x, z, O[:, 1])      # (V-013: none in the water the game draws)
+        self.inst.add("lawn_grass", X[dry], Y[dry], Z[dry], O[dry], col[dry])
+        self._count("lawn grass", int(dry.sum()))
 
     def _room(self):
         """Metres from every raster cell to the nearest building (the block mask: footprints, a
@@ -2162,6 +2223,7 @@ class TileScatter:
         tint[yellow, 2] *= 0.8
         variant = rng.integers(0, 3, n)
         grow = (mapped | (h < tl)) if gb else np.ones(n, bool)    # (dropped after the draws: their count is kept)
+        grow &= self._dry(x, z, h - 0.3)     # (V-013: none in the water the game draws, the same way)
         for kind_cond, kind in (
             (conifer & (variant != 2), "tree_conifer_0"),
             (conifer & (variant == 2), "tree_conifer_1"),
@@ -2213,7 +2275,9 @@ class TileScatter:
         X, Y, Z = yaw_scale_basis(yaw, s * sx, s, s * sz)
         tint = np.column_stack([self.rng.uniform(0.8, 1.1, n), self.rng.uniform(0.85, 1.1, n),
                                 self.rng.uniform(0.75, 1.0, n), np.ones(n)])
-        self.inst.add("bush", X, Y, Z, np.column_stack([x - self.ox, h - 0.15 * s, z - self.oz]), tint)
+        O = np.column_stack([x - self.ox, h - 0.15 * s, z - self.oz])
+        dry = self._dry(x, z, O[:, 1])       # (V-013: none in the water the game draws, after every draw)
+        self.inst.add("bush", X[dry], Y[dry], Z[dry], O[dry], tint[dry])
 
     def rock_faces(self):
         """Rock outcrops on steep ground just off the road in farmland and on the moor (owner, 17 Nov
@@ -2277,8 +2341,12 @@ class TileScatter:
         tone = self.rng.uniform(0.85, 1.08, n)
         tint = np.column_stack([tone, tone * self.rng.uniform(0.97, 1.02, n), tone * self.rng.uniform(0.93, 1.0, n), np.ones(n)])
         O = np.column_stack([x - self.ox, foot, z - self.oz])
-        self.inst.add("crag", X, Y, Z, O, tint)
-        self._count("rock faces", n)
+        # (V-013) none in the water the game draws (a canal's cutting): left out after every draw, so nothing else moves
+        ok = self.water_clear.points_clear(x, z, np.maximum(L, T) / 2, foot) if self.water_clear is not None else np.ones(n, bool)
+        self.inst.add("crag", X[ok], Y[ok], Z[ok], O[ok], tint[ok])
+        self._count("rock faces", int(ok.sum()))
+        if not ok.all():
+            self._count("skip: water (crag)", int((~ok).sum()))
 
     def rocks(self):
         x, z = self._candidates(5.0)
@@ -2319,7 +2387,10 @@ class TileScatter:
         Z = R[:, 2] * sz[:, None]
         g = self.rng.uniform(0.85, 1.1, n)
         tint = np.column_stack([g, g * self.rng.uniform(0.97, 1.02, n), g * self.rng.uniform(0.93, 1.0, n), np.ones(n)])
-        self.inst.add("rock", X, Y, Z, np.column_stack([x - self.ox, h - 0.35 * sy, z - self.oz]), tint)
+        O = np.column_stack([x - self.ox, h - 0.35 * sy, z - self.oz])
+        # (V-013) none in the water the game draws: left out after every draw, so nothing else moves
+        ok = self.water_clear.points_clear(x, z, np.maximum(sx, sz) / 2, O[:, 1]) if self.water_clear is not None else np.ones(n, bool)
+        self.inst.add("rock", X[ok], Y[ok], Z[ok], O[ok], tint[ok])
 
     # -- field boundaries -----------------------------------------------------
     def boundaries(self):
@@ -2607,15 +2678,19 @@ class TileScatter:
         O = np.column_stack([(A[:, 0] + B[:, 0]) / 2 - self.ox, (ha + hb) / 2 - sink, (A[:, 1] + B[:, 1]) / 2 - self.oz])
         g = self.rng.uniform(0.97, 1.03, n) if kind == "garden_wall" else self.rng.uniform(0.88, 1.08, n)
         C = np.column_stack([col[0] * g, col[1] * g, col[2] * g, np.ones(n)])
+        Mx, Mz = (A[:, 0] + B[:, 0]) / 2, (A[:, 1] + B[:, 1]) / 2
+        # (V-013) no piece in the water the game draws (a wall or hedge across a stream): left out as they are
+        # added, after every draw, so the hedgerow trees below and the rest of the tile come out as before
+        dry = self._dry(Mx, Mz, O[:, 1])
         if kind == "fence":
-            self.inst.add("fence_rail", X, Y, Z, O, C)
+            self.inst.add("fence_rail", X[dry], Y[dry], Z[dry], O[dry], C[dry])
             P = np.column_stack([A[:, 0] - self.ox, ha - 0.1, A[:, 1] - self.oz])
             e = np.zeros(n)
-            self.inst.add("fence_post", np.column_stack([np.full(n, 0.14), e, e]),
-                          np.column_stack([e, np.full(n, 1.3), e]), np.column_stack([e, e, np.full(n, 0.14)]), P, C)
+            pd = self._dry(A[:, 0], A[:, 1], P[:, 1])
+            self.inst.add("fence_post", np.column_stack([np.full(n, 0.14), e, e])[pd],
+                          np.column_stack([e, np.full(n, 1.3), e])[pd], np.column_stack([e, e, np.full(n, 0.14)])[pd], P[pd], C[pd])
         else:
-            self.inst.add(kind, X, Y, Z, O, C)
-        Mx, Mz = (A[:, 0] + B[:, 0]) / 2, (A[:, 1] + B[:, 1]) / 2
+            self.inst.add(kind, X[dry], Y[dry], Z[dry], O[dry], C[dry])
         if pinfo is not None and pinfo["ramp"].max() > 0.01:
             # Approaching a wood: scattered trees in the field behind the boundary, thickening.
             side_n = np.column_stack([-d[:, 1], d[:, 0]]) / L[:, None]
@@ -2655,8 +2730,9 @@ class TileScatter:
                     hb_ = self.sampler(bp[:, 0], bp[:, 1])
                     tint = np.column_stack([self.rng.uniform(0.8, 1.05, k), self.rng.uniform(0.85, 1.1, k),
                                             self.rng.uniform(0.7, 0.95, k), np.ones(k)])
-                    self.inst.add("bush", Xb, Yb, Zb, np.column_stack([bp[:, 0] - self.ox, hb_ - 0.15 * s,
-                                                                       bp[:, 1] - self.oz]), tint)
+                    Ob = np.column_stack([bp[:, 0] - self.ox, hb_ - 0.15 * s, bp[:, 1] - self.oz])
+                    db = self._dry(bp[:, 0], bp[:, 1], Ob[:, 1])      # (V-013: none in the water, after every draw)
+                    self.inst.add("bush", Xb[db], Yb[db], Zb[db], Ob[db], tint[db])
             tree_p = 0.03 if kind in ("fence", "wire_fence") else 0.022
             pick = self.rng.random(n) < tree_p
             if pick.any():

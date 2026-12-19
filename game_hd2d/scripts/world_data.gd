@@ -332,6 +332,8 @@ func load_world(world_dir: String) -> bool:
 	for ij in t["tiles"]:
 		hi_tiles[Vector2i(int(ij[0]), int(ij[1]))] = true
 	_load_journey(m)
+	_water_map = WaterMap.new()
+	_water_map.load_file(dir.path_join("water.json"))
 	regions = preload("res://scripts/world_regions.gd").parse(m.get("regions"), m.get("roadside"))
 	var rs: Dictionary = m.get("roadside", {})
 	zones_left = rs.get("left", [])
@@ -1727,13 +1729,23 @@ func land_b(x: float, z: float) -> Color:
 	var r := clampi(roundi((z - float(ij.y) * tile_size) / tile_size * float(n - 1)), 0, n - 1)
 	return wimg.get_pixel(c, r)
 
+## (V-013) also on a river, canal or stream ribbon: the map draws most of those as lines, which the land-cover map leaves
+## out (the Bridgewater Canal on the Sogocycle route), so grass and crop cards and plantations stood in them.
 func in_water(x: float, z: float) -> bool:
-	return land_b(x, z).a > WATER_SOLID
+	return land_b(x, z).a > WATER_SOLID or water_map().in_ribbon(x, z)
 
 ## Could a farm field be here: not water, mown park / gardens or built-up ground (hd_grass.gd mark_farmland)?
 func farmable(x: float, z: float) -> bool:
 	var c := land_b(x, z)
-	return c.a <= WATER_SOLID and c.b <= 0.5 and c.g <= 0.5
+	return c.a <= WATER_SOLID and c.b <= 0.5 and c.g <= 0.5 and not water_map().in_ribbon(x, z)
+
+## (V-013) The water the game draws (water_map.gd), made once in load_world from water.json and read-only after, so worker
+## threads may share it. Empty before a world is loaded (made here, never on first use: two threads could race to it).
+const WaterMap := preload("res://scripts/water_map.gd")
+var _water_map: WaterMap = WaterMap.new()
+
+func water_map() -> WaterMap:
+	return _water_map
 
 ## hd_grass.gd mark_farmland's marks for this world (journey.gd builds sections on a worker thread, so they live here,
 ## not in a shared table): side (-1 / 1) -> PackedByteArray, one byte per NOFARM_STEP of road, 1 = no farm field

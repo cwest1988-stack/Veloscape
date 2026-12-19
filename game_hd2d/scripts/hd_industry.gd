@@ -491,6 +491,9 @@ func _fits(w: WorldData, d: Dictionary, ob: Dictionary, placed: Array) -> bool:
 		var p: Vector2 = q
 		if not in_yard(w, p.x, p.y) or w.on_road(p.x, p.y, 3.0) or w.on_arms(arms, p.x, p.y) or w.in_box(p.x, p.y, 3.0):
 			return false
+	# (V-013) no unit in or by the water the game draws, with the bank clearance (water_map.gd)
+	if w.water_map().poly_near(pts):
+		return false
 	var grown := Geometry2D.offset_polygon(pts, 7.0)
 	for other in placed:
 		var op: PackedVector2Array = other

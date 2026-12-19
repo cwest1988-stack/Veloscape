@@ -158,6 +158,7 @@ class RoadsidePlan:
         self.style = style
         self.upland_m = upland_m
         self.log = log
+        self.water = water          # (V-013: village-edge houses keep out of the water the game draws)
         n = route.n
         self.rng = np.random.default_rng([seed & 0xFFFFFFFF, 0xB0DA])
         self.regions = regions
@@ -882,18 +883,41 @@ class RoadsidePlan:
                     if (0 < i < n - 1 and not self.town[i] and not self.moor[i] and not self.forest[0 if side < 0 else 1, i]
                             and clear(s, side, w / 2)):
                         front = ["wall_low", "hedge", "fence"][int(rng.choice(3, p=[0.5, 0.3, 0.2]))]
-                        self.fringe_plots.append((s, side, w, float(rng.uniform(7.0, 9.0)),
-                                                  float(rng.uniform(5.0, 14.0)), front))
-                        self.gates.append(Gate(s + w * 0.25 * (1 if rng.random() < 0.5 else -1), side, 3.0, True,
-                                               HEDGE, 0.0, "drive"))
-                        if rng.random() < 0.3:
-                            self._prop("post_box_lamp", s + w * 0.5 + 1.0, side, 1.6)
+                        depth, setback = float(rng.uniform(7.0, 9.0)), float(rng.uniform(5.0, 14.0))
+                        gate_s = s + w * 0.25 * (1 if rng.random() < 0.5 else -1)
+                        post_box = rng.random() < 0.3
+                        # (V-013) not in or by the water the game draws: house, drive gate and post box all left out
+                        # (after the same draws, so the next plots are as they were)
+                        if self._fringe_dry(s, side, setback, front):
+                            self.fringe_plots.append((s, side, w, depth, setback, front))
+                            self.gates.append(Gate(gate_s, side, 3.0, True, HEDGE, 0.0, "drive"))
+                            if post_box:
+                                self._prop("post_box_lamp", s + w * 0.5 + 1.0, side, 1.6)
                     dist += rng.uniform(40.0, 110.0) * (1.0 + dist / VILLAGE_FRINGE)   # sparser further out
             # One-sided footway for the last FOOTWAY m outside each edge (left, the nearside).
             if a > 0:
                 self.footways.append([round(max(0.0, a * SPACING - FOOTWAY), 1), round(a * SPACING, 1), -1])
             if b < n:
                 self.footways.append([round(b * SPACING, 1), round(min(self.route.length, b * SPACING + FOOTWAY), 1), -1])
+
+    def _fringe_dry(self, s, side, setback, front) -> bool:
+        """A village-edge plot clear of the water the game draws (water_clear.py), tested with the biggest ground any
+        of the houses scatter.py may build there takes in the game (cottage, bungalow or detached model, with its
+        garage and Voxel Village plot), so the house is never refused where its drive gate stands."""
+        from . import junctions as jmod
+        from . import water_clear as wclear
+        wc = wclear.WaterClear.of(self.water)
+        if wc is None:
+            return True
+        half, fwd, back = wclear.fringe_extent()
+        route = self.route
+        i = int(np.clip(round(s / SPACING), 0, route.n - 1))
+        p = jmod._route_point(route, s)
+        t = jmod._route_tangent(route, s)
+        nrm = np.array([-t[1], t[0]]) * side
+        off = float(route.half_width[i]) + jmod.OFF.get(front, FRINGE_OFF) + 0.6 + setback
+        f, b = p + nrm * (off - fwd), p + nrm * (off + back)
+        return wc.quad_clear(np.array([f - t * half, f + t * half, b + t * half, b - t * half]))
 
     def _grids(self, rng, arm_s, on_bridge):
         """A cattle grid wherever the road passes from fenced land onto open moor (and back), with a

@@ -992,49 +992,12 @@ static func _finger_mesh(L: float) -> ArrayMesh:
 	return mesh
 
 
-## Load lakes & rivers from water.json so tractors, bales, churches, and moor flora never spawn in water.
-func _load_water_zones(world: WorldData) -> Dictionary:
-	var lakes: Array = []
-	var rivers: Array = []
-	var txt := FileAccess.get_file_as_string(world.dir.path_join("water.json"))
-	if txt != "":
-		var data = JSON.parse_string(txt)
-		if typeof(data) == TYPE_DICTIONARY:
-			for lake in data.get("lakes", []):
-				for ring in lake.get("outer", []):
-					var pts := PackedVector2Array()
-					for pt in ring:
-						pts.append(Vector2(float(pt[0]), float(pt[1])))
-					if pts.size() >= 3:
-						lakes.append(pts)
-			for rv in data.get("rivers", []):
-				var rpts: Array = rv.get("pts", [])
-				if rpts.size() >= 2:
-					var hw := float(rv.get("width", 4.0)) * 0.5
-					var segs := PackedVector2Array()
-					for pt in rpts:
-						segs.append(Vector2(float(pt[0]), float(pt[2]) if pt.size() >= 3 else float(pt[1])))
-					rivers.append([segs, hw])
-	return {"lakes": lakes, "rivers": rivers}
-
-
-func _in_water(x: float, z: float, wz: Dictionary, pad := 5.0) -> bool:
-	var p := Vector2(x, z)
-	for poly: PackedVector2Array in wz.get("lakes", []):
-		if Geometry2D.is_point_in_polygon(p, poly):
-			return true
-		for i in poly.size():
-			var a := poly[i]
-			var b := poly[(i + 1) % poly.size()]
-			if Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p) <= pad:
-				return true
-	for rv in wz.get("rivers", []):
-		var segs: PackedVector2Array = rv[0]
-		var r: float = float(rv[1]) + pad
-		for i in segs.size() - 1:
-			if Geometry2D.get_closest_point_to_segment(p, segs[i], segs[i + 1]).distance_to(p) <= r:
-				return true
-	return false
+## (V-013) Does a footprint (middle (x, z); half sizes hx along `along`, hz across it) come within `pad` m of the water
+## the game draws, past its bank clearance (WorldData.water_map, water_map.gd)? Churches, tractors, bales, bothies and
+## farmyards keep out of it. (It read water.json three more times, the rivers' surface levels as z: they stood in rivers.)
+func _in_water(world: WorldData, x: float, z: float, along: Vector3, hx: float, hz: float, pad: float) -> bool:
+	var ax := Vector2(along.x, along.z).normalized()
+	return world.water_map().rect_near(Vector2(x, z), ax, Vector2(-ax.y, ax.x), hx, hz, pad)
 
 
 ## Place a stone parish church in every village stretch (built-up stretch shorter than VILLAGE_LEN).
@@ -1079,6 +1042,10 @@ func _build_village_churches(world: WorldData, lib: MeshLib) -> void:
 						continue
 					if world.on_road(cx, cz, 12.5) or world.on_arms(arms, cx, cz):
 						continue
+					# (V-013) not in or by the water: the model is 20 m along the road (its x) by 17 m across
+					# (village_church.glb); one stood half in a river on climb-pea-royd-lane
+					if _in_water(world, cx, cz, fwd, 10.0, 8.5, 1.0):
+						continue
 					var ok := true
 					var min_h := _ground(world, cx, cz)
 					var max_h := min_h
@@ -1121,7 +1088,6 @@ func _build_farmland_props(world: WorldData, lib: MeshLib) -> void:
 		bale_mesh = silage_mesh
 	if tractors.is_empty() and bale_mesh == null:
 		return
-	var water_z := _load_water_zones(world)
 	var arms := world.arms_between(0.0, world.length)
 	var by_tractor := []
 	for _i in tractors.size():
@@ -1149,7 +1115,7 @@ func _build_farmland_props(world: WorldData, lib: MeshLib) -> void:
 					continue
 				var cx: float = p.x + right.x * side * dist
 				var cz: float = p.z + right.z * side * dist
-				if world.in_box(cx, cz, 8.0) or world.on_road(cx, cz, 10.5) or world.on_arms(arms, cx, cz) or _in_water(cx, cz, water_z, 8.0):
+				if world.in_box(cx, cz, 8.0) or world.on_road(cx, cz, 10.5) or world.on_arms(arms, cx, cz) or _in_water(world, cx, cz, fwd, 4.0, 4.0, 8.0):
 					continue
 				var min_h := _ground(world, cx, cz)
 				var max_h := min_h
@@ -1186,7 +1152,7 @@ func _build_farmland_props(world: WorldData, lib: MeshLib) -> void:
 							var br := 2.6 + bi * 0.85
 							var bx: float = cx + cos(ang) * br
 							var bz: float = cz + sin(ang) * br
-							if not world.on_road(bx, bz, 6.0) and not _in_water(bx, bz, water_z, 5.0):
+							if not world.on_road(bx, bz, 6.0) and not _in_water(world, bx, bz, fwd, 0.8, 0.8, 5.0):
 								bales.append(Transform3D(Basis(Vector3.UP, ang * 1.3), Vector3(bx, _ground(world, bx, bz) - 0.04, bz)))
 				elif bale_mesh != null:
 					var count := 3 + (idx % 3)
@@ -1195,7 +1161,7 @@ func _build_farmland_props(world: WorldData, lib: MeshLib) -> void:
 						var br := 1.4 + (bi % 2) * 1.7
 						var bx: float = cx + cos(ang) * br
 						var bz: float = cz + sin(ang) * br
-						if not world.on_road(bx, bz, 6.0) and not _in_water(bx, bz, water_z, 5.0):
+						if not world.on_road(bx, bz, 6.0) and not _in_water(world, bx, bz, fwd, 0.8, 0.8, 5.0):
 							bales.append(Transform3D(Basis(Vector3.UP, ang), Vector3(bx, _ground(world, bx, bz) - 0.04, bz)))
 				idx += 1
 				break
@@ -1227,7 +1193,6 @@ func _build_moor_bothies(world: WorldData, lib: MeshLib) -> void:
 	if not lib.near.has("moor_bothy"):
 		return
 	var mesh: Mesh = lib.near["moor_bothy"]
-	var water_z := _load_water_zones(world)
 	var arms := world.arms_between(0.0, world.length)
 	var xfs: Array[Transform3D] = []
 	var s := 450.0
@@ -1247,7 +1212,8 @@ func _build_moor_bothies(world: WorldData, lib: MeshLib) -> void:
 			var dist := 26.0 + 12.0 * fposmod(h0 * 9.3, 1.0)
 			var cx: float = p.x + right.x * side * dist
 			var cz: float = p.z + right.z * side * dist
-			if world.in_box(cx, cz, 10.0) or world.on_road(cx, cz, 12.0) or world.on_arms(arms, cx, cz) or _in_water(cx, cz, water_z, 8.0):
+			if world.in_box(cx, cz, 10.0) or world.on_road(cx, cz, 12.0) or world.on_arms(arms, cx, cz) \
+					or _in_water(world, cx, cz, fwd, 3.5, 3.5, 8.0):
 				continue
 			var min_h := _ground(world, cx, cz)
 			var max_h := min_h
@@ -1319,7 +1285,6 @@ func _build_farmsteads(world: WorldData, lib: MeshLib) -> void:
 		by_v.append([] as Array[Transform3D])
 	var hx := 13.0 if not vfarms.is_empty() else 9.0
 	var hz := 9.0 if not vfarms.is_empty() else 6.0
-	var water_z := _load_water_zones(world)
 	var arms := world.arms_between(0.0, world.length)
 	var xfs: Array[Transform3D] = []
 	var s := 600.0
@@ -1347,7 +1312,8 @@ func _build_farmsteads(world: WorldData, lib: MeshLib) -> void:
 			var dist := 34.0 + 10.0 * fposmod(h0 * 7.7, 1.0)
 			var cx: float = p.x + right.x * side * dist
 			var cz: float = p.z + right.z * side * dist
-			if world.in_box(cx, cz, 14.0) or world.on_road(cx, cz, 16.0) or world.on_arms(arms, cx, cz) or _in_water(cx, cz, water_z, 14.0):
+			if world.in_box(cx, cz, 14.0) or world.on_road(cx, cz, 16.0) or world.on_arms(arms, cx, cz) \
+					or _in_water(world, cx, cz, fwd, hx, hz, 14.0):
 				continue
 			var min_h := _ground(world, cx, cz)
 			var max_h := min_h

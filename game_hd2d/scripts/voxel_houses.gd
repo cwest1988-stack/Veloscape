@@ -20,6 +20,8 @@ extends RefCounted
 ## detail and is cached in Settings.cache_dir()/voxel (first start ~ a few seconds).
 ## --no-voxel-houses = the kit houses as before.
 
+## m of plot width a kit card's garage adds (the builder's houses.GARAGE_SPACE)
+const GARAGE_ROOM := 3.7
 const SETS := {
 	"terrace": "terrace", "cottage_row": "cottage_row", "cottage": "cottage", "semi": "semi", "detached": "detached", "bungalow": "bungalow", "church": "church",
 	"shop": "shop", "pub": "pub",
@@ -59,41 +61,7 @@ static func apply(lib: MeshLib) -> void:
 		var sj = JSON.parse_string(FileAccess.get_file_as_string(spath))
 		if typeof(sj) == TYPE_DICTIONARY and typeof((sj as Dictionary).get("models")) == TYPE_DICTIONARY:
 			styles = sj["models"]
-	var lists := {}
-	for sname in ["terrace", "semi", "detached", "shop", "pub", "cottage", "cottage_row", "bungalow", "church"]:
-		var files: Array = []
-		var dir := root.path_join(sname)
-		for f in DirAccess.get_files_at(dir):
-			if f.to_lower().ends_with(".glb"):
-				files.append(dir.path_join(f))
-		files.sort()
-		lists[sname] = files
-	# Convenience stores (owner: "Schools, coop/Tesco express style shops"): assets/models_voxel/store V1-V3 on the shop
-	# plots (the old mini-mart plots, car park in front) beside the village shops, each listed twice so about 1 in 3 shop
-	# plots is a store. Schools: assets/models_voxel/school S1-S2 dealt in among the flats (same 22.8 m plot).
-	var stores: Array = []
-	var sdir := root.path_join("store")
-	if DirAccess.dir_exists_absolute(sdir):
-		for f in DirAccess.get_files_at(sdir):
-			if f.to_lower().ends_with(".glb"):
-				stores.append(sdir.path_join(f))
-		stores.sort()
-	lists["shop"] = (lists.get("shop", []) as Array) + stores + stores
-	if OS.get_cmdline_user_args().has("--test-stores"):     # testing: every shop plot a store (pictures)
-		lists["shop"] = stores
-	var schools: Array = []
-	var cdir2 := root.path_join("school")
-	if DirAccess.dir_exists_absolute(cdir2):
-		for f in DirAccess.get_files_at(cdir2):
-			if f.to_lower().ends_with(".glb"):
-				schools.append(cdir2.path_join(f))
-		schools.sort()
-	# Contemporary apartment blocks share the existing flats plots.
-	var apartment_dir := root.path_join("apartment")
-	if DirAccess.dir_exists_absolute(apartment_dir):
-		for filename in DirAccess.get_files_at(apartment_dir):
-			if filename.to_lower().ends_with(".glb"):
-				schools.append(apartment_dir.path_join(filename))
+	var lists := model_lists(root)
 	var vox_types := {}
 	var vox_finish := {}
 	# (V-011, British regions only) index-parallel to lod_variants[type]: styles.json's finish (shops, pubs, schools and
@@ -109,27 +77,22 @@ static func apply(lib: MeshLib) -> void:
 		var tname := str(k)
 		if not tname.begins_with("house_"):
 			continue
-		var slot := tname.get_slice(":", 0)
-		var folder := tname.get_slice(":", 1) if tname.contains(":") else ""
-		var kind := slot.substr(6)
-		if kind == "garage":
+		var src := plot_sources(tname, lists, "" if tname.contains(":") else _first_folder(lib, tname))
+		var set_name: String = src["set"]
+		if set_name == "garage":
 			var none := _nothing()
 			lib.lod_variants[tname] = [none]
 			lib.near[tname] = none
 			continue
-		var set_name := kind
-		if kind == "cottage":
-			set_name = "cottage_row" if folder.contains("row") else "cottage"
-		if kind == "flats":
-			if schools.is_empty():
-				continue
-			if folder == "":
-				folder = _first_folder(lib, slot)
-			var fcard := _card(slot, folder)
+		var files: Array = src["files"]
+		if files.is_empty():
+			continue
+		var card: Dictionary = src["card"]
+		if set_name == "flats":
 			var fl: Array = []  # Heatherwick apartments and schools use the legacy plot cards.
 			var fl_tone := PackedStringArray()
-			for f in schools:
-				var sm := _house(str(f), fcard)
+			for f in files:
+				var sm := _house(str(f), card)
 				if sm != null:
 					fl.append(sm)
 					fl_tone.append("")
@@ -148,14 +111,6 @@ static func apply(lib: MeshLib) -> void:
 			vox_types[tname] = CELL_ROW
 			swapped += 1
 			continue
-		if not SETS.has(set_name):
-			continue
-		var files: Array = lists.get(SETS[set_name], [])
-		if files.is_empty():
-			continue
-		if folder == "":
-			folder = _first_folder(lib, slot)
-		var card := _card(slot, folder)
 		var ms: Array = []
 		var fams := PackedInt32Array()
 		var fams_st := PackedInt32Array()
@@ -234,14 +189,83 @@ static func finish_of(path: String, styled := {}) -> int:
 			return FIN_LIGHT
 	return FIN_RED
 
+## The plot models of each set under `root` (assets/models_voxel): set name -> paths. "shop" also has the convenience
+## stores, "flats" the schools and apartment blocks. apply() and tests/test_water_map.gd share it.
+static func model_lists(root: String) -> Dictionary:
+	var lists := {}
+	for sname in ["terrace", "semi", "detached", "shop", "pub", "cottage", "cottage_row", "bungalow", "church"]:
+		lists[sname] = _glbs(root.path_join(sname))
+	# Convenience stores (owner: "Schools, coop/Tesco express style shops"): assets/models_voxel/store V1-V3 on the shop
+	# plots (the old mini-mart plots, car park in front) beside the village shops, each listed twice so about 1 in 3 shop
+	# plots is a store. Schools: assets/models_voxel/school S1-S2 dealt in among the flats (same 22.8 m plot).
+	var stores := _glbs(root.path_join("store"), true)
+	lists["shop"] = (lists["shop"] as Array) + stores + stores
+	if OS.get_cmdline_user_args().has("--test-stores"):     # testing: every shop plot a store (pictures)
+		lists["shop"] = stores
+	# Contemporary apartment blocks share the existing flats plots.
+	lists["flats"] = _glbs(root.path_join("school"), true) + _glbs(root.path_join("apartment"), true, false)
+	return lists
+
+static func _glbs(dir: String, check := false, sorted := true) -> Array:
+	var files: Array = []
+	if check and not DirAccess.dir_exists_absolute(dir):
+		return files
+	for f in DirAccess.get_files_at(dir):
+		if f.to_lower().ends_with(".glb"):
+			files.append(dir.path_join(f))
+	if sorted:
+		files.sort()
+	return files
+
+## What stands in for a builder house type ("house_<kind>:<folder>"): {"set": the voxel set (or "garage", "flats"),
+## "files": its plot models (none: the type keeps its kit model), "card": the kit card its plots are fitted to}.
+## `first_folder`: the folder to read the card from when the type has none. `assets` as _card.
+static func plot_sources(tname: String, lists: Dictionary, first_folder := "", assets := "") -> Dictionary:
+	var slot := tname.get_slice(":", 0)
+	var folder := tname.get_slice(":", 1) if tname.contains(":") else ""
+	var kind := slot.substr(6)
+	var set_name := kind
+	if kind == "cottage":
+		set_name = "cottage_row" if folder.contains("row") else "cottage"
+	var files: Array = []
+	if kind == "flats":
+		files = lists.get("flats", [])
+	elif SETS.has(set_name):
+		files = lists.get(SETS[set_name], [])
+	var card := {}
+	if not files.is_empty():
+		card = _card(slot, folder if folder != "" else first_folder, assets)
+	return {"set": set_name, "files": files, "card": card}
+
+## How _house fits a plot model (its box `ab`) to a kit card: Vector2(uniform scale, z shift). The front edge of the plot
+## goes on z = card front (the back of the pavement), centred in x, shrunk (to 75% at most) where the plot is wider than
+## the house (+ garage space) it stands for.
+static func plot_fit(ab: AABB, card: Dictionary) -> Vector2:
+	var want_w := float(card.get("width", 0.0))
+	if bool(card.get("garage", false)):
+		want_w += GARAGE_ROOM
+	var want := want_w if want_w > 0.0 else ab.size.x
+	var s := clampf(want / ab.size.x, 0.75, 1.0)
+	return Vector2(s, float(card.get("front", 0.0)) - s * (ab.position.z + ab.size.z))
+
+## The ground a plot made by _house covers in the house frame (x across; z: from the back of the plot to its front edge,
+## the back of the pavement). Rect2 position = (x0, z0). tests/test_water_map.gd keeps houses out of the water with it.
+static func plot_rect(ab: AABB, card: Dictionary) -> Rect2:
+	var f := plot_fit(ab, card)
+	return Rect2(f.x * ab.position.x, f.x * ab.position.z + f.y, f.x * ab.size.x, f.x * ab.size.z)
+
 static func _first_folder(lib: MeshLib, slot: String) -> String:
 	for k in lib.lod_variants.keys():
 		if str(k).begins_with(slot + ":"):
 			return str(k).get_slice(":", 1)
 	return ""
 
-static func _card(slot: String, folder: String) -> Dictionary:
-	for root in [Settings.assets_dir().path_join("models_hd2d"), Settings.assets_dir().path_join("models")]:
+## The kit card (house.json) of a house type's model: assets/models_hd2d first, then assets/models. `assets`: the assets
+## folder ("" = Settings.assets_dir(); tests have no Settings).
+static func _card(slot: String, folder: String, assets := "") -> Dictionary:
+	if assets == "":
+		assets = Settings.assets_dir()
+	for root in [assets.path_join("models_hd2d"), assets.path_join("models")]:
 		var p: String = root.path_join(slot).path_join(folder).path_join("house.json")
 		if FileAccess.file_exists(p):
 			var c = JSON.parse_string(FileAccess.get_file_as_string(p))
@@ -254,7 +278,7 @@ static func _card(slot: String, folder: String) -> Dictionary:
 static func _house(path: String, card: Dictionary) -> ArrayMesh:
 	var want_w := float(card.get("width", 0.0))
 	if bool(card.get("garage", false)):
-		want_w += 3.7
+		want_w += GARAGE_ROOM
 	var front := float(card.get("front", 0.0))
 	var key := "%s|%.2f|%.2f" % [path, want_w, front]
 	if _cache.has(key):
@@ -281,11 +305,8 @@ static func _house(path: String, card: Dictionary) -> ArrayMesh:
 		var info := _build_material_for_path(path, src, day_png, glow_png)
 		shmat = info["mat"] as ShaderMaterial
 		if m == null:
-			var ab := src.get_aabb()
-			var want := want_w if want_w > 0.0 else ab.size.x
-			var s := clampf(want / ab.size.x, 0.75, 1.0)
-			var z := front - s * (ab.position.z + ab.size.z)
-			m = _lod_mesh(src, Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(0.0, 0.0, z)), info["cell_kinds"], shmat != null)
+			var fit := plot_fit(src.get_aabb(), card)
+			m = _lod_mesh(src, Transform3D(Basis.from_scale(Vector3(fit.x, fit.x, fit.x)), Vector3(0.0, 0.0, fit.y)), info["cell_kinds"], shmat != null)
 			ResourceSaver.save(m, cfile)
 	if shmat != null and m.get_surface_count() > 0:
 		m.surface_set_material(0, shmat)

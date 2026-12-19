@@ -1180,7 +1180,7 @@ func _lawns_update(s: float) -> void:
 			_lawn_tiles.erase(ij)
 
 ## Worker thread: the lawn_grass patches of one tile near a built-up road -> card buffers per LAWN_CELL square.
-## (Reads only: the tile file, world.route, _tgrid, cells, flowers.)
+## (Reads only: the tile file, world.route, world.water_map(), _tgrid, cells, flowers.)
 func _read_lawns(path: String, org: Vector3, out: Dictionary) -> void:
 	if not FileAccess.file_exists(path):
 		return
@@ -1218,6 +1218,7 @@ func _read_lawns(path: String, org: Vector3, out: Dictionary) -> void:
 	var bufs := {}
 	var n := data.size() / stride
 	out["seen"] = n
+	var wmap := world.water_map()
 	for i in n:
 		var b := i * stride
 		var x := org.x + data[b + 3]
@@ -1237,6 +1238,8 @@ func _read_lawns(path: String, org: Vector3, out: Dictionary) -> void:
 				break
 		if not ok:
 			continue
+		if wmap.in_water(x, z, y):
+			continue        # (V-013) none in the water the game draws: worlds built before it kept lawns out of canals
 		var xa := Vector2(data[b], data[b + 8])
 		var size := xa.length()        # the patch's X axis = its size
 		rng.seed = hash(Vector2i(roundi(x * 4.0), roundi(z * 4.0)))

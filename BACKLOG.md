@@ -35,6 +35,13 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   `docs/briefs/regional_models.md` section 7: a region allow-list for one-region house forms, farms and
   churches chosen by local stone, pubs by style, keeping new stone tones out of worlds without regions, and
   wiring up chapels, field barns, stiles, bilberry, bracken and hedge banks.
+- **Missing Godot import files (found in V-013).** Commit 6495360a added 28 shop bike / logo pictures, two Oxanium
+  fonts and `tools/render_shop_bikes.gd` without their `.import` / `.uid` files, so every Godot import makes 31 new files.
+- **River levels far above the ground (found in V-013).** Many river and stream points in `water.json` stand well
+  above the terrain, so the game draws their ribbons in the air: a stream on climb-snake-pass at (708, -854) is 89 m
+  up, one on climb-holme-moss 71 m; 2287 of 10918 river points on climb-horseshoe-pass and 2840 of 5062 on c2c s10
+  are more than 3 m up. V-014's bank walls would float with them, and V-013's 2 m height rule leaves out whatever
+  stands under such a ribbon.
 
 ## Now
 
@@ -108,6 +115,37 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 - **Done when:** the models in section 10 of the brief are installed or held as it says, each batch has
   passed its section 11 checks and is committed separately as V-012, and Chris has chosen the looks it asks
   him about.
+
+### V-013 No buildings in water
+- **Owner:** Claude, on branch `water/banks` (worktree `.worktrees/water`).
+- **Evidence:** on the Sogocycle route a bungalow stands in the Bridgewater Canal at km 4.61 (left going
+  out, 45 m before the canal bridge), and a second bungalow's garden covers it at km 4.51. Chris, 19 Dec:
+  "i saw a house in the canal on my so route". The builder's house checks look only at the land-cover grid,
+  which holds water areas but not canals or rivers mapped as lines; the village-edge check tests one pixel
+  (`scatter.py` `_fringe_houses`). The game then swaps in voxel plots that reach up to 7 m further forward.
+  About 20 worlds have a building or garden over water: a bungalow over a river on Holme Moss (km 14.88), a
+  barn in the sea on the Coast to Coast (s10 km 3.07). The game's farmyard water test reads each river
+  point's level as its z (`furniture.gd` `_load_water_zones`), so it never sees a river.
+- **Done when:** a scan of every world finds no house, barn, yard or shed whose drawn footprint (voxel plot
+  or kit) overlaps water as the game draws it, and no crag, rock, bush or hedge standing in it; new builds
+  place none there; the game, builder and existing tests pass.
+- **Status, 19 Dec:** finished on branch `water/banks`; it goes to main with V-014. All 31 worlds: buildings in or
+  by drawn water 120 → 0, other items in it 7,166 → 0, churches by water 4 → 0; fresh Weardale and Rookhope builds
+  place none. Left as they are: the drive gate and post box of a dropped village-edge house (on dry ground), and
+  ten mapped outlines in the demo worlds that only reach a stream's bank strip are dropped with it.
+
+### V-014 Square, lined river and canal banks
+- **Owner:** Claude, on branch `water/banks` (worktree `.worktrees/water`).
+- **Evidence:** nothing draws a bank. Rivers and canals are a soft V carved into the grass (`water.py`,
+  the channel carve), rock-textured where steep, with crags down the sides. The Bridgewater Canal on the
+  Sogocycle route sits 4-5 m below the fields for 1.9 km, because canal levels use the river rule (lowest
+  ground so far downstream). Chris, 19 Dec: "line river banks and canal banks and make them more square".
+  He chose brick canal walls with stone coping, a gravel towpath on one side and a grass edge on the other;
+  stone walls with coping along every river and stream; and canals lifted to field level.
+- **Done when:** existing worlds show a flat bed, upright lined walls with coping and a flat top along every
+  river, canal and stream, meeting bridges cleanly; the Sogocycle canal sits about half a metre below its
+  towpath at field level and still passes under its road bridge; nothing floats or sinks beside the banks;
+  the tests pass; and Chris has ridden past it.
 
 ## Next
 

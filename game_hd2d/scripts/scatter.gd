@@ -43,6 +43,14 @@ var _planned_at := -INF
 var _reads := {}          # Vector2i -> {task, out, node}
 var _slow_log := OS.get_cmdline_user_args().has("--scatter-slow")   # testing: print pieces over 2.5 ms
 var _jobs: Array = []     # [ij, node, k, tname, buf, n], or [ij, node, -1, "", null, 0] = the tile is done
+# (V-013) What stands in the drawn water is left out as each tile is read (_drop_in_water). _water_ctx: what that needs
+# (water_context; made in setup and read-only after, the reads run on worker threads); then what was left out so far.
+const WaterMap := preload("res://scripts/water_map.gd")
+const VoxelHouses := preload("res://scripts/voxel_houses.gd")
+var _water_ctx := {}
+var _water_dropped := {}
+var _water_tiles := 0
+var _water_logged := false
 
 func setup(w: WorldData, l: MeshLib, p: Dictionary) -> void:
 	world = w
@@ -51,6 +59,10 @@ func setup(w: WorldData, l: MeshLib, p: Dictionary) -> void:
 	var txt := FileAccess.get_file_as_string(world.dir.path_join("buildings.json"))
 	var b = JSON.parse_string(txt) if txt != "" else null
 	complex_buildings = b if typeof(b) == TYPE_DICTIONARY else {}
+	_water_ctx = water_context(world, lib)
+	_water_dropped = {}
+	_water_tiles = 0
+	_water_logged = false
 	# The hedge materials load their photo textures (2048 px, mipmapped) the first time a hedge is shown:
 	# ~0.7 s, which froze the ride's intro. Made here instead, while the world loads (they are kept).
 	if HedgeRows.available():
@@ -206,7 +218,11 @@ func update(cam: Vector3, budget_ms: float) -> int:
 				cell["show"] = show
 				for mmi in cell["props"]:
 					mmi.visible = show
-	return pending.size() - loaded + _reads.size() + _jobs.size() + hedge_jobs.size()
+	var left := pending.size() - loaded + _reads.size() + _jobs.size() + hedge_jobs.size()
+	if left == 0 and not _water_logged and _water_tiles > 0:
+		_water_logged = true          # once a world, when the first tiles are all made
+		_log_water()
+	return left
 
 ## The tile's scenery is all made (its file read and every piece built; hedges may still be growing).
 func tile_ready(ij: Vector2i) -> bool:
@@ -224,6 +240,11 @@ func _collect_reads(cam: Vector3) -> void:
 		var node: Node3D = rd["node"]
 		if not tiles.has(ij) or tiles[ij]["node"] != node:
 			continue                 # unloaded while it was being read
+		if rd["out"].has("water_dropped"):
+			_water_tiles += 1
+			var wd: Dictionary = rd["out"]["water_dropped"]
+			for t in wd:
+				_water_dropped[t] = int(_water_dropped.get(t, 0)) + int(wd[t])
 		var hedge_bufs := {}
 		for ent in rd["out"].get("types", []):
 			var tname: String = ent[0]
@@ -322,12 +343,15 @@ func _load_tile(ij: Vector2i, ahead := false) -> void:
 		cells.append({"show": null, "groups": [], "props": [], "checked": -1, "lo": 0.0, "hi": INF})
 	tiles[ij] = {"node": node, "cells": cells, "ready": false}
 	var out := {}
-	_reads[ij] = {"task": WorkerThreadPool.add_task(_read_tile.bind(world.tile_path(ij, ".inst"), out)), "out": out, "node": node}
+	_reads[ij] = {"task": WorkerThreadPool.add_task(_read_tile.bind(world.tile_path(ij, ".inst"), out, _water_ctx,
+		Vector2(node.position.x, node.position.z))), "out": out, "node": node}
 
 ## Worker thread: read and unpack a tile's .inst file into out["types"] = [[name, per-cell buffers (4),
 ## per-cell counts (4), the whole buffer], ...]. Only file and packed-array work: no nodes.
-static func _read_tile(path: String, out: Dictionary) -> void:
-	var types: Array = []
+## water: water_context (V-013; {} = keep everything), org: the tile's corner (x, z). What it leaves out of the water:
+## out["water_dropped"] = type -> count.
+static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector2.ZERO) -> void:
+	var read: Array = []
 	if FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)
 		var raw := bytes.slice(4).decompress(bytes.decode_u32(0), FileAccess.COMPRESSION_DEFLATE)
@@ -343,14 +367,267 @@ static func _read_tile(path: String, out: Dictionary) -> void:
 				cell_counts.append(raw.decode_u32(o)); o += 4
 			var data := raw.slice(o, o + count * stride * 4).to_float32_array()
 			o += count * stride * 4
-			var bufs: Array = []
-			var start := 0
-			for k in 4:
-				var n: int = cell_counts[k]
-				bufs.append(data.slice(start * stride, (start + n) * stride) if n > 0 else PackedFloat32Array())
-				start += n
-			types.append([tname, bufs, cell_counts, data])
+			read.append([tname, cell_counts, data, stride])
+	if not water.is_empty():
+		var dropped := {}
+		_drop_in_water(read, water, org, dropped)
+		out["water_dropped"] = dropped
+	var types: Array = []
+	for r in read:
+		var cell_counts: Array = r[1]
+		var data: PackedFloat32Array = r[2]
+		var stride: int = r[3]
+		var bufs: Array = []
+		var start := 0
+		for k in 4:
+			var n: int = cell_counts[k]
+			bufs.append(data.slice(start * stride, (start + n) * stride) if n > 0 else PackedFloat32Array())
+			start += n
+		types.append([r[0], bufs, cell_counts, data])
 	out["types"] = types
+
+# --- V-013: nothing in the water ------------------------------------------------------------------------------------
+## house_wall boxes with this alpha (the builder's STYLE_BLANK) are paving slabs and porches, not buildings
+const WATER_BLANK := 0.6
+## m: how far round a tile's corner square its instances' footprints can reach (a back-row house stands up to ~40 m
+## outside its tile, and its plot and the bank clearance reach ~20 m past that)
+const WATER_REACH := 64.0
+## m round a building left out of the water: what stands in that (its roof, chimneys, porch, drive, garden) goes too
+const WATER_GROW := 1.5
+## types that go with a building left out (their origin within WATER_GROW of it, and not on a building kept): roofs,
+## chimneys and porches only so; the garden's walls, piers, gateposts, hedges, fences and gates, and the drive, also
+## when they stand in the water themselves
+const WATER_WITH := ["house_roof", "house_roof_hip", "chimney", "house_wall", "house_wall_flat", "garden_wall", "garden_pier",
+	"gatepost", "gatepost_wood", "hedge_low", "fence_rail", "fence_post", "field_gate"]
+
+## What _drop_in_water needs, made once a world (setup): the drawn water (WorldData.water_map) and, per house type, the
+## ground its model covers as drawn, in the house frame (x across, z toward the road; Rect2 position = (x0, z0)): Voxel
+## Village plots (voxel_houses.gd), the plot models' own boxes; kit models (--no-voxel-houses), the model with its kit
+## card's front garden up to the pavement. Types drawn as nothing (the kit garages among voxel plots) are left as they
+## are. {} when the world has no water. assets: where the kit cards are ("" = Settings.assets_dir(); tests have none).
+static func water_context(w: WorldData, l: MeshLib, assets := "") -> Dictionary:
+	var map: WaterMap = w.water_map()
+	if map.is_empty():
+		return {}
+	var vox: Dictionary = l.get_meta("voxel_types", {}) if l.has_meta("voxel_types") else {}
+	var rects := {}
+	var names := {}
+	for k in l.near.keys() + l.lod_variants.keys():
+		names[str(k)] = true
+	for tname: String in names:
+		if not tname.begins_with("house_") or tname in ["house_wall", "house_wall_flat", "house_roof", "house_roof_hip"]:
+			continue
+		var meshes: Array = l.lod_variants.get(tname, [])
+		if meshes.is_empty() and l.near.has(tname):
+			meshes = [l.near[tname]]
+		var have := false
+		var r := Rect2()
+		for m in meshes:
+			if not (m is Mesh):
+				continue
+			var ab: AABB = (m as Mesh).get_aabb()
+			if ab.size.x * ab.size.z < 0.5:
+				continue            # (drawn as nothing)
+			var mr := Rect2(ab.position.x, ab.position.z, ab.size.x, ab.size.z)
+			r = r.merge(mr) if have else mr
+			have = true
+		if not have:
+			continue
+		if not vox.has(tname) and tname.contains(":"):
+			var card := VoxelHouses._card(tname.get_slice(":", 0), tname.get_slice(":", 1), assets)
+			if card.has("width"):
+				r = r.merge(card_rect(card))
+		rects[tname] = r
+	return {"map": map, "rects": rects, "tile": w.tile_size, "skip": _skip_types()}
+
+## A kit card's house with its front garden, in the house frame (the builder puts the house front on z = 0 and the back
+## of the pavement on z = card front: houses.py model_front).
+static func card_rect(card: Dictionary) -> Rect2:
+	var w := float(card.get("width", 0.0))
+	var d := float(card.get("depth", 0.0))
+	return Rect2(-w * 0.5, -d, w, d + float(card.get("front", 0.2)))
+
+## Leave out what stands in the water the game draws (V-013, Chris, 19 Dec 2026: "i saw a house in the canal on my so
+## route"), on worlds built before the builder kept clear of it:
+##   houses (their plot or model as drawn: water_context) and the builder's own buildings (house_wall boxes: barns,
+##     flats, cottages, garages): the whole footprint, with the bank clearance (water_map.gd CLEAR_*);
+##   what goes with a building left out (WATER_WITH within WATER_GROW of it: roof, chimneys, porch, drive, garden walls,
+##     hedges, fences and gates), unless it stands on the footprint of a building kept (a neighbour's garden);
+##   paving slabs (drives, paths, porches): any part of the slab in the water (no bank clearance);
+##   everything else (trees, bushes, crags, rocks, hedges, walls, fences, animals...): its origin in the water, unless
+##     it stands more than water_map.gd ABOVE over that water (an embankment, or hillside inside a lake's outline).
+## types: [[name, per-cell counts (4), whole buffer, stride]] (tile-local; org = the tile's corner), changed in place;
+## dropped: type -> count, added to. Worker thread: reads ctx and the map only.
+static func _drop_in_water(types: Array, ctx: Dictionary, org: Vector2, dropped: Dictionary) -> void:
+	var map: WaterMap = ctx["map"]
+	var ts := float(ctx["tile"])
+	var area := Rect2(org, Vector2(ts, ts)).grow(WATER_REACH)
+	if not map.near_box(area):
+		return
+	var grid := map.wet_grid(area)
+	var c0: Vector2i = grid["c0"]
+	var gnx: int = grid["nx"]
+	var gnz: int = grid["nz"]
+	var wet: PackedByteArray = grid["wet"]
+	var rects: Dictionary = ctx["rects"]
+	var skip: Dictionary = ctx.get("skip", {})
+	var gone: Array = []          # grown outlines of the buildings left out
+	var kept: Array = []          # footprints of the buildings kept
+	var keeps := {}               # type index -> PackedByteArray (1 = keep)
+	var done := {}                # type index -> PackedByteArray (1 = decided in the first pass)
+	# 1. buildings (what goes with them needs their outlines)
+	for ti in types.size():
+		var tname: String = types[ti][0]
+		var house := rects.has(tname)
+		var boxes := tname == "house_wall" or tname == "house_wall_flat"
+		if (not house and not boxes) or skip.has(tname) or int(types[ti][3]) != 16:
+			continue
+		var data: PackedFloat32Array = types[ti][2]
+		var n := data.size() / 16
+		var keep := PackedByteArray()
+		keep.resize(n)
+		keep.fill(1)
+		var seen := PackedByteArray()
+		seen.resize(n)
+		for i in n:
+			var o := i * 16
+			if boxes and absf(data[o + 15] - WATER_BLANK) < 0.05:
+				continue          # paving / porch: the second pass
+			seen[i] = 1
+			var poly := _footprint(data, o, org, rects.get(tname), 0.0)
+			if map.poly_near(poly, 0.0, data[o + 7]):
+				keep[i] = 0
+				gone.append(_footprint(data, o, org, rects.get(tname), WATER_GROW))
+			else:
+				kept.append(poly)
+		keeps[ti] = keep
+		done[ti] = seen
+	# (only the kept buildings beside one left out can shelter what stands near it)
+	var near_kept: Array = []
+	if not gone.is_empty():
+		var reach := _poly_box(gone[0])
+		for g: PackedVector2Array in gone:
+			reach = reach.merge(_poly_box(g))
+		for k: PackedVector2Array in kept:
+			if reach.intersects(_poly_box(k)):
+				near_kept.append(k)
+	# 2. the rest
+	for ti in types.size():
+		var tname: String = types[ti][0]
+		if skip.has(tname) or (tname.begins_with("house_") and not rects.has(tname) and tname not in WATER_WITH):
+			continue                  # (not drawn: left as they are)
+		if int(types[ti][3]) != 16:
+			continue                  # (only the builder's 16-float instances: Instances.add)
+		var data: PackedFloat32Array = types[ti][2]
+		var n := data.size() / 16
+		var keep: PackedByteArray = keeps.get(ti, PackedByteArray())
+		var seen: PackedByteArray = done.get(ti, PackedByteArray())
+		if keep.is_empty():
+			keep.resize(n)
+			keep.fill(1)
+			seen.resize(n)
+		var with := tname in WATER_WITH
+		var on_top := tname in ["house_roof", "house_roof_hip", "chimney"]
+		var slabs := tname == "house_wall" or tname == "house_wall_flat"
+		for i in n:
+			if seen[i] == 1:
+				continue
+			var o := i * 16
+			var x := data[o + 3] + org.x
+			var z := data[o + 11] + org.y
+			if with and not gone.is_empty() and _in_any(Vector2(x, z), gone) and not _in_any(Vector2(x, z), near_kept):
+				keep[i] = 0
+				continue
+			if on_top:
+				continue
+			if slabs:
+				if map.poly_near(_footprint(data, o, org, null, 0.0), 0.0, data[o + 7], false):
+					keep[i] = 0
+				continue
+			var cx := floori(x / WaterMap.CELL) - c0.x
+			var cz := floori(z / WaterMap.CELL) - c0.y
+			if cx < 0 or cz < 0 or cx >= gnx or cz >= gnz or wet[cz * gnx + cx] == 0:
+				continue
+			if map.in_water(x, z, data[o + 7]):
+				keep[i] = 0
+		keeps[ti] = keep
+	# 3. rebuild the buffers that lost something (cell order kept; each run of kept instances copied at once)
+	for ti in keeps:
+		var keep: PackedByteArray = keeps[ti]
+		if keep.count(0) == 0:
+			continue
+		var tname: String = types[ti][0]
+		var cell_counts: Array = types[ti][1]
+		var data: PackedFloat32Array = types[ti][2]
+		var stride: int = types[ti][3]
+		var out := PackedFloat32Array()
+		var counts: Array = []
+		var i := 0
+		for k in 4:
+			var end := i + int(cell_counts[k])
+			var kept_n := 0
+			while i < end:
+				if keep[i] == 0:
+					i += 1
+					continue
+				var run := i
+				while i < end and keep[i] == 1:
+					i += 1
+				out.append_array(data.slice(run * stride, i * stride))
+				kept_n += i - run
+			counts.append(kept_n)
+		dropped[tname] = int(dropped.get(tname, 0)) + keep.count(0)
+		types[ti][1] = counts
+		types[ti][2] = out
+
+static func _in_any(p: Vector2, polys: Array) -> bool:
+	for g: PackedVector2Array in polys:
+		if Geometry2D.is_point_in_polygon(p, g):
+			return true
+	return false
+
+static func _poly_box(poly: PackedVector2Array) -> Rect2:
+	var r := Rect2(poly[0], Vector2.ZERO)
+	for p in poly:
+		r = r.expand(p)
+	return r
+
+## An instance's footprint (world x, z): a house type's drawn rect (Rect2 in its frame) placed by its basis, or (rect
+## null) the unit box its basis scales (house_wall); grown by `grow` m all round.
+static func _footprint(data: PackedFloat32Array, o: int, org: Vector2, rect, grow: float) -> PackedVector2Array:
+	var c := Vector2(data[o + 3] + org.x, data[o + 11] + org.y)
+	var ax := Vector2(data[o], data[o + 8])
+	var az := Vector2(data[o + 2], data[o + 10])
+	var r: Rect2
+	if rect == null:
+		r = Rect2(-0.5 * ax.length(), -0.5 * az.length(), ax.length(), az.length())
+	else:
+		r = rect
+	ax = ax.normalized()
+	az = az.normalized()
+	r = r.grow(grow)
+	return PackedVector2Array([c + ax * r.position.x + az * r.position.y, c + ax * r.end.x + az * r.position.y,
+		c + ax * r.end.x + az * r.end.y, c + ax * r.position.x + az * r.end.y])
+
+## A buildings.json outline (tile-local points; org = the tile's corner) that stands in or by the drawn water (V-013).
+static func outline_in_water(ctx: Dictionary, b: Dictionary, org: Vector2) -> bool:
+	if ctx.is_empty():
+		return false
+	var poly := PackedVector2Array()
+	for p in b.get("pts", []):
+		poly.append(Vector2(float(p[0]) + org.x, float(p[1]) + org.y))
+	return poly.size() >= 3 and (ctx["map"] as WaterMap).poly_near(poly, 0.0, float(b.get("base", NAN)))
+
+func _log_water() -> void:
+	var by := {}
+	for t in _water_dropped:
+		var base := str(t).get_slice(":", 0)
+		by[base] = int(by.get(base, 0)) + int(_water_dropped[t])
+	var names: Array = by.keys()
+	names.sort()
+	var parts: Array = names.map(func(t): return "%s %d" % [t, by[t]])
+	print("Water (V-013): left out of the drawn water in the first %d tiles: %s" % [_water_tiles,
+		", ".join(parts) if not parts.is_empty() else "nothing"])
 
 static var _skip: Dictionary = {}
 static var _skip_read := false
@@ -1133,6 +1410,9 @@ func _add_complex_buildings(node: Node3D, ij: Vector2i) -> void:
 			cz_b /= float(pts.size())
 			if HdGrass.in_crop_field(world, cx_b + node.position.x, cz_b + node.position.z, true):
 				continue
+		if outline_in_water(_water_ctx, b, Vector2(node.position.x, node.position.z)):
+			_water_dropped["buildings.json"] = int(_water_dropped.get("buildings.json", 0)) + 1
+			continue
 		var base: float = b["base"]
 		var top: float = b["top"]
 		var wc: Array = b["wall"]
