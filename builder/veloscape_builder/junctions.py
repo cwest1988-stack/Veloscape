@@ -370,7 +370,7 @@ class Arm:
 STREET_LEN = 805.0       # m: a side street whose mouth is built-up is followed this far (half a mile)
 STREET_TAIL = 40.0       # m of street drawn past the end of its houses
 STREET_MIN = 60.0        # m: built-up for less than this it is an ordinary side road
-_STREETS = {}            # set by find_arms: {"ends", "btree", "town", "osm"} for _make_arm0
+_STREETS = {}            # set by find_arms: {"ends", "btree", "town", "osm", "housing"} for _make_arm0
 
 
 def _way_ends(osm) -> dict:
@@ -425,17 +425,28 @@ def _chain(h, last, direction_v, need):
     return np.vstack(out) if out else np.zeros((0, 2))
 
 
-def _built_up(pts) -> np.ndarray:
-    """Per point along a street: built-up, by the same test as the route's villages and towns
-    (plan._town_mask: map buildings within 50 m, per 100 m of road, both sides)."""
-    from .plan import TOWN_BUILDINGS
+def _built_up(pts, hw: float = SIDE_HW[0], kind: str = "residential") -> np.ndarray:
+    """Per point along a street (points 1 m apart, half width hw, highway kind): built-up, by the same tests as the
+    route's villages and towns (plan._town_mask: map buildings within 50 m, per 100 m of road, both sides; or, V-015,
+    plan.housing_runs: housing land along either side, so estate streets the map has no outlines for get houses;
+    not on a trunk road or motorway, plan.HOUSING_RANK_MAX). A street's housing run need only be STREET_MIN long, as
+    its outline test has no length: it is only looked at from a built-up road and inside an undrawn estate
+    (plan.housing_gate), and a cul-de-sac is short."""
+    from .plan import HOUSING_RANK_MAX, TOWN_BUILDINGS, housing_runs
     from scipy.ndimage import uniform_filter1d
     tree = _STREETS.get("btree") if _STREETS else None
-    if tree is None or not len(pts):
-        return np.zeros(len(pts), bool)
-    cnt = np.array([len(L) for L in tree.query_ball_point(pts, r=50.0)], np.float64)
-    dens = uniform_filter1d(cnt, 100, mode="nearest") / 2.0
-    return uniform_filter1d((dens > TOWN_BUILDINGS).astype(np.float64), 60, mode="nearest") > 0.5
+    out = np.zeros(len(pts), bool)
+    if not len(pts):
+        return out
+    if tree is not None:
+        cnt = np.array([len(L) for L in tree.query_ball_point(pts, r=50.0)], np.float64)
+        dens = uniform_filter1d(cnt, 100, mode="nearest") / 2.0
+        out = uniform_filter1d((dens > TOWN_BUILDINGS).astype(np.float64), 60, mode="nearest") > 0.5
+    plan = _STREETS.get("housing") if _STREETS else None
+    if plan is not None and len(pts) > 1 and ROAD_RANK.get(kind, 4) <= HOUSING_RANK_MAX:
+        share = plan.housing_share(pts[:, 0], pts[:, 1], hw)
+        out = out | housing_runs(share[0], 1.0, STREET_MIN) | housing_runs(share[1], 1.0, STREET_MIN)
+    return out
 
 
 def _off_level(tags) -> bool:
@@ -459,9 +470,11 @@ def find_arms(route, osm, raw_height, log=print, roads_only=False, plan=None) ->
     rings = _passed_rings(route)
     _STREETS.clear()
     town = getattr(plan, "town", None) if plan is not None else None
-    if town is not None and getattr(osm, "buildings", None):
+    housing = plan if getattr(plan, "has_housing", False) else None     # V-015: streets into unmapped estates
+    if town is not None and (getattr(osm, "buildings", None) or housing is not None):
         _STREETS.update({"osm": osm, "ends": _way_ends(osm), "town": town,
-                         "btree": cKDTree(np.array([b.pts.mean(0) for b in osm.buildings]))})
+                         "btree": cKDTree(np.array([b.pts.mean(0) for b in osm.buildings])) if osm.buildings else None,
+                         "housing": housing})
     found = []
     for h in osm.highways:
         if h.kind not in ROAD_RANK or h.tags.get("area") == "yes":
@@ -1817,7 +1830,7 @@ def _make_arm0(route, h, P, d, s, kc, k0, direction, raw_height, rank_route, lev
     if street:
         # as far as it is built-up (from near the mouth), plus a little; never where the grade-limited road
         # has left the ground by more than 3 m (it would stand on an embankment or in a cutting)
-        bu = _built_up(pts)
+        bu = _built_up(pts, hw, h.kind)
         k0b = int(np.searchsorted(st, 40.0))
         if bu[: max(k0b, 1)].any():
             first = int(np.flatnonzero(bu)[0])

@@ -34,8 +34,16 @@ detached houses, bungalows and semis towards the edges. Front-garden walls and d
 A pillar box. Bus stops. Drains in the gutter. Speed-limit and village-name signs at each edge.
 
 **Rules:**
-- The map only says *where* a built-up area is. The houses themselves are made up: none follows
-  a mapped building, and every one runs parallel with the road.
+- The map only says *where* a built-up area is: mapped buildings close to the road, or a housing
+  estate (land the map marks residential) whose houses the map hasn't drawn. The houses themselves
+  are made up: none follows a mapped building, and every one runs parallel with the road.
+- An estate counts only beside a street a house could front: not a trunk road or motorway, and not
+  a cycle path or footpath (estates back onto those behind a fence or verge), and not caravan or
+  holiday parks. Where the estate's land stops for a school, a park or a field, that side of the
+  road stops too (where both sides stop for less than 200 m, the place carries on, as any village
+  does). A stretch built-up only by an undrawn estate inside a town is part of the town
+  however short: no cottages, no village church, and its pub goes as in a town's suburbs. One out
+  in the country is a village like any other.
 - Six kinds of plot:
   - **Terrace:** a row of 3–6 two-storey houses, on the pavement or behind small front gardens.
   - **Cottages:** 1–3 low cottages with steep roofs, usually right on the pavement, often whitewashed.

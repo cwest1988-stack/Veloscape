@@ -35,6 +35,22 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   `docs/briefs/regional_models.md` section 7: a region allow-list for one-region house forms, farms and
   churches chosen by local stone, pubs by style, keeping new stone tones out of worlds without regions, and
   wiring up chapels, field barns, stiles, bilberry, bracken and hedge banks.
+- **Grounds inside estates (found in V-015).** School, hospital and church grounds mapped inside a housing
+  polygon get houses (Bishop Auckland test loop, km 1.23). `landcover.classify()` drops those polygons, so it
+  needs a "not housing" land class.
+- **Estates that back onto the road (found in V-015).** Drawn or undrawn, they get lawns and railings, not
+  rear fences or garden walls: Chris's Sunderland loop km 5.4-6.9, and its trunk dual carriageway, km 7-8.
+- **Houses beside town cycle paths (found in V-015).** The housing rule is off on paths, so C2C s10 still has
+  no houses; Roker marina's houses beside the path are lost. A frontage test for paths could bring them back.
+- **Short gaps on both sides (found in V-015).** A park, school or short trunk roundabout under 200 m with no
+  housing on either side gets houses on both sides, as drawn towns already do. A fix needs a "town park both
+  sides" state that stays one place, with no speed signs, no fringe houses and no new village.
+- **Smaller V-015 gaps.** Primary-class dual carriageways still take the housing rule (the route has no dual
+  carriageway flag). Real estates under 250 m are dropped (St Peter's Wharf, 150 m). Caravan sites mapped
+  only as `tourism=caravan_site` polygons, or as housing land without a caravan tag, still count as housing.
+  Side streets judge road class by their first way only. `regions` counts the sea in its town-land share, so
+  a seafront estate can be dealt a village palette. `junctions._STREETS["housing"]` keeps the plan alive at
+  module level. `builder/veloscape_builder/ceiling.py` has mixed line endings at HEAD.
 
 ## Now
 
@@ -108,6 +124,28 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 - **Done when:** the models in section 10 of the brief are installed or held as it says, each batch has
   passed its section 11 checks and is committed separately as V-012, and Chris has chosen the looks it asks
   him about.
+
+### V-015 Houses on housing estates the map hasn't drawn
+- **Owner:** Claude, on branch `towns/residential-builtup` (worktree `.worktrees/towns`). V-013 and V-014 are
+  on branch `water/banks`.
+- **Evidence:** Chris, 19 Dec, after riding a GPX loop through Sunderland's southern suburbs on another PC:
+  "hardly any houses where rendered, why?". A stretch of road gets houses only where OpenStreetMap has at least
+  about 6 building outlines within 50 m (`plan.py` `_town_mask`; side streets use the same test in
+  `junctions.py` `_built_up`). Mapped housing land without outlines becomes lawns and railings. Round his loop
+  the estates' streets are mapped but almost no houses: about 0.2-1 km of the 9.1 km counts as built-up
+  against about 7 km of housing beside the road. The Coast to Coast's Sunderland section (s10) has no houses at
+  all for the same reason. Where outlines are drawn (Lymm, Matlock, Whitehaven) towns get 60-250 houses per km.
+- **Done when:** the builder treats roads beside mapped housing land as built-up where outlines are missing,
+  for the route and its side streets; routes with well-mapped towns and open country build as before; the
+  builder tests pass; and Chris has rebuilt and ridden his loop. (Settlement sizing needs no change: an undrawn
+  estate inland is already a town by its share of town land, `regions.URBAN_CTX_SHARE`. A seafront one can
+  size as a village there, because that share counts the sea; only its palette differs. The C2C's s10 keeps
+  no houses: it rides a cycle path, which is left to the outline rule.)
+- **Status 20 Dec:** committed on `towns/residential-builtup`, not merged. Builder tests pass (54). Weardale
+  and Rookhope build identically to before; Morpeth and Hexham plan identically. Undrawn estates near Bishop
+  Auckland go from 0 to 7.2 km built-up and 3,800 houses. On the street map, Chris's loop goes from 0.2 to
+  4.5 km built-up of 9.1 km. Waiting for Chris to rebuild and ride it on the PC that has the Tyne and Wear map.
+  Drawn villages that an estate joins into one town lose their village churches (Durham, Consett), by design.
 
 ## Next
 

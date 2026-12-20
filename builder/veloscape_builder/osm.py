@@ -99,6 +99,16 @@ def classify(tags: dict) -> int | None:
     return None
 
 
+def is_housing(area) -> bool:
+    """Housing land: landuse=residential (backlog V-015, plan.HOUSING_SHARE). The rest of URBAN (industrial, commercial,
+    retail, railway, construction, garages) is not where houses stand, and residential=rural is scattered houses in
+    the country, not a street of them. Nor are caravan, park-home and traveller sites or holiday parks
+    (residential=trailer_park / halting_site, any tourism tag): Crimdon's Denemouth Caravan Park built a street."""
+    t = getattr(area, "tags", None) or {}
+    return (area.cls == URBAN and t.get("landuse") == "residential"
+            and t.get("residential") not in ("rural", "trailer_park", "halting_site") and not t.get("tourism"))
+
+
 def _polygon_area(p: np.ndarray) -> float:
     x, z = p[:, 0], p[:, 1]
     return 0.5 * abs(np.dot(x, np.roll(z, -1)) - np.dot(z, np.roll(x, -1)))
@@ -420,10 +430,13 @@ def apply_highway_attributes(route, osm: OsmData, default_half_width: float, log
     hw = np.full(route.n, default_half_width, dtype=np.float32)
     surf = np.zeros(route.n, dtype=np.float32)
     rank = np.full(route.n, 4.0, dtype=np.float32)  # road class of the route (junctions.ROAD_RANK)
+    # the class's own half width (HIGHWAY_HALF_WIDTH), before a width tag narrows it or the smoothing below: plan.py
+    # tells a path from a street by it (V-015; a residential street tagged width=3.5 is no path)
+    hw0 = np.full(route.n, default_half_width, dtype=np.float32)
     if not osm.highways:
-        route.half_width, route.surface, route.road_rank = hw, surf, rank
+        route.half_width, route.surface, route.road_rank, route.class_half_width = hw, surf, rank, hw0
         return
-    seg_pts, seg_dir, seg_hw, seg_surf, seg_rank, seg_car = [], [], [], [], [], []
+    seg_pts, seg_dir, seg_hw, seg_surf, seg_rank, seg_car, seg_hw0 = [], [], [], [], [], [], []
     for h in osm.highways:
         p = h.pts
         if len(p) < 2:
@@ -454,12 +467,14 @@ def apply_highway_attributes(route, osm: OsmData, default_half_width: float, log
             seg_surf.append(np.full(k, sc))
             seg_rank.append(np.full(k, rk))
             seg_car.append(np.full(k, car))
+            seg_hw0.append(np.full(k, half0))
     P = np.concatenate(seg_pts)
     D = np.concatenate(seg_dir)
     HW = np.concatenate(seg_hw)
     SF = np.concatenate(seg_surf)
     RK = np.concatenate(seg_rank)
     CAR = np.concatenate(seg_car)
+    HW0 = np.concatenate(seg_hw0)
     tree = cKDTree(P)
     tx = np.gradient(route.x)
     tz = np.gradient(route.z)
@@ -489,6 +504,7 @@ def apply_highway_attributes(route, osm: OsmData, default_half_width: float, log
             hw[i] = HW[best]
             surf[i] = SF[best]
             rank[i] = RK[best]
+            hw0[i] = HW0[best]
             key[i] = 1 + best
             matched += 1
     merged = _merge_short_runs(hw, surf, rank, key, route.length / max(route.n - 1, 1))
@@ -498,6 +514,7 @@ def apply_highway_attributes(route, osm: OsmData, default_half_width: float, log
 
     route.surface = median_filter(surf, size=21, mode="nearest").astype(np.float32)
     route.road_rank = median_filter(rank, size=21, mode="nearest").astype(np.float32)
+    route.class_half_width = median_filter(hw0, size=21, mode="nearest").astype(np.float32)
     hw_s = np.empty_like(hw)
     rk_int = np.rint(route.road_rank).astype(int)
     start = 0
