@@ -2993,6 +2993,8 @@ func _device_lines() -> Array:
 				var ctl := " (control)" if role == "trainer" and st.get("control", false) else ""
 				if st.has("battery"):
 					ctl += " (battery %d%%)" % int(st["battery"])
+				if st.get("locked", false):
+					ctl += " (locked: Y on the right pod shifts down)"
 				lines.append("%s: %s - %s%s" % [role.capitalize().replace("2", " 2"), st.get("name", "?"), st.get("state", "?"), ctl])
 		if lines.is_empty():
 			lines.append("Bluetooth ready. Scan to pair devices." if OS.has_feature("web") else "Bluetooth bridge running. Scan to pair devices.")

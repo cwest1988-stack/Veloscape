@@ -86,9 +86,18 @@ var _hill_seen := {}
 ## "the resistance didnt seem gradual, seems like nothing then really hard once at 5%"): at most TRAINER_GRADE_RATE per
 ## second, so a climb's resistance builds over a few seconds instead of stepping with each 1 s command. --trainer-rate=N
 ## (% per second, 0 = no easing) to try another value.
-const TRAINER_GRADE_RATE := 0.01
+const TRAINER_GRADE_RATE := 0.03
 var _trainer_grade := 0.0
 var _trainer_rate := TRAINER_GRADE_RATE
+## ... and it looks ahead in time, not 4 m (owner, 20 Dec 2026: "the gradient feel kicks in too late. theres a lag between
+## seeing 8% and feeling it"). A command takes about TRAINER_LEAD seconds to be felt (the 0.5 - 1 s between commands here
+## and in the bridge, then the trainer's own brake), so the trainer is given the mean gradient of the road the rider
+## will be on from TRAINER_LEAD - TRAINER_BLEND / 2 to TRAINER_LEAD + TRAINER_BLEND / 2 seconds from now: a climb still
+## builds over TRAINER_BLEND seconds, but centred on the moment the rider reaches it. --trainer-lead=N (seconds, 0 = the
+## old 4 m ahead) to try another value.
+const TRAINER_LEAD := 2.5
+const TRAINER_BLEND := 3.0
+var _trainer_lead := TRAINER_LEAD
 const Badges := preload("res://scripts/badges.gd")
 var _summit_t := -1.0       # a climb's summit was crossed: seconds until the ride ends (summary)
 var _badge_ev := {}         # that climb's result, for the summary: {name, region, first, time}
@@ -393,6 +402,8 @@ func _ready() -> void:
 	# screenshots and checks don't need a rider. In normal play nothing moves without power.
 	if args.has("trainer-rate"):
 		_trainer_rate = maxf(float(args["trainer-rate"]), 0.0) / 100.0
+	if args.has("trainer-lead"):
+		_trainer_lead = clampf(float(args["trainer-lead"]), 0.0, 8.0)
 	if args.has("power"):
 		Devices.virtual_power = float(args["power"])
 		Devices.auto_ride = true
@@ -1351,7 +1362,7 @@ func _ride(dt: float) -> void:
 		Devices.erg_target = -1.0
 		if Devices.trainer_controllable():
 			Devices.road_grade = world.grade_at(s + 4.0)
-			var sim_grade := (world.grade_at(s + 4.0) * Settings.trainer_difficulty if trainer_mode != "FREE" else 0.0) + gear_trim
+			var sim_grade := (_grade_ahead() * Settings.trainer_difficulty if trainer_mode != "FREE" else 0.0) + gear_trim
 			if _trainer_rate > 0.0:
 				_trainer_grade = move_toward(_trainer_grade, sim_grade, _trainer_rate * dt)
 			else:
@@ -2668,6 +2679,20 @@ func _pad_do(what: String) -> void:
 			await get_tree().create_timer(0.1, true, false, true).timeout
 	var fo := get_viewport().gui_get_focus_owner()
 	print("PAD ", what, " focus=", fo, " ", str(fo.get("text")) + " in " + str(fo.get_parent().get_class() if fo.get_parent() else "") + " " + str(fo.get_global_rect()) if fo != null else "", " page=", menu._page if menu != null else "")
+
+## The road's gradient for the trainer: its mean over the stretch the rider covers between TRAINER_LEAD -+ half of
+## TRAINER_BLEND seconds from now at this speed (never nearer than the old 4 m ahead, so a rider at a standstill on a
+## hill still feels it).
+func _grade_ahead() -> float:
+	if _trainer_lead <= 0.0:
+		return world.grade_at(s + 4.0)
+	var v := maxf(model.v, 0.0)
+	var a := maxf(4.0, v * maxf(0.0, _trainer_lead - TRAINER_BLEND * 0.5))
+	var b := maxf(a + 4.0, v * (_trainer_lead + TRAINER_BLEND * 0.5))
+	var sum := 0.0
+	for k in 9:
+		sum += world.grade_at(s + lerpf(a, b, k / 8.0))
+	return sum / 9.0
 
 ## Up / Down on a keyboard, the d-pad on a controller: whatever "a little more / less" means right now.
 func _nudge(sign: float, big: bool) -> void:
