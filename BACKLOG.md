@@ -126,8 +126,7 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   him about.
 
 ### V-015 Houses on housing estates the map hasn't drawn
-- **Owner:** Claude, on branch `towns/residential-builtup` (worktree `.worktrees/towns`). V-013 and V-014 are
-  on branch `water/banks`.
+- **Owner:** Claude. Merged to main on 20 Dec (e59382c2). V-013 and V-014 are on branch `water/banks`.
 - **Evidence:** Chris, 19 Dec, after riding a GPX loop through Sunderland's southern suburbs on another PC:
   "hardly any houses where rendered, why?". A stretch of road gets houses only where OpenStreetMap has at least
   about 6 building outlines within 50 m (`plan.py` `_town_mask`; side streets use the same test in
@@ -141,7 +140,7 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   estate inland is already a town by its share of town land, `regions.URBAN_CTX_SHARE`. A seafront one can
   size as a village there, because that share counts the sea; only its palette differs. The C2C's s10 keeps
   no houses: it rides a cycle path, which is left to the outline rule.)
-- **Status 20 Dec:** committed on `towns/residential-builtup`, not merged. Builder tests pass (54). Weardale
+- **Status 20 Dec:** on main and pushed; not yet ridden. Builder tests pass (54). Weardale
   and Rookhope build identically to before; Morpeth and Hexham plan identically. Undrawn estates near Bishop
   Auckland go from 0 to 7.2 km built-up and 3,800 houses. On the street map, Chris's loop goes from 0.2 to
   4.5 km built-up of 9.1 km. Waiting for Chris to rebuild and ride it on the PC that has the Tyne and Wear map.
