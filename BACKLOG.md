@@ -146,6 +146,28 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   4.5 km built-up of 9.1 km. Waiting for Chris to rebuild and ride it on the PC that has the Tyne and Wear map.
   Drawn villages that an estate joins into one town lose their village churches (Durham, Consett), by design.
 
+### V-016 Zwift Click v2: both pods, and the gradient felt on time
+- **Owner:** Claude. On branch `devices/clicks-gradient`, not merged.
+- **Evidence:** Chris, 20 Dec: "can you look into the zwift clicks, only one connected at a time, so couldnt shift up
+  and down. also the gradient feel kicks in too late. theres a lag between seeing 8% and feeling it". No bridge log
+  from that ride is on this PC, so the Click's fault is not confirmed; the code had these faults:
+  - both pods started connecting at the same moment; two pods found without their type byte share the name
+    "Zwift Click", and a sleeping one was then looked for by name and given the other pod's address;
+  - a pod found without its type byte got the Click v1 handshake;
+  - a press on the right pod comes from both pods and was passed on twice;
+  - the left pod's "-" is dead unless Zwift's own app unlocked the pod that day, and nothing said so.
+  The trainer was told the gradient 4 m ahead, eased at 1% a second: an 8% ramp was complete several seconds late.
+- **Done when:** both pods connect and stay; + and - shift once per press; with the left pod locked or absent Y on
+  the right pod shifts down and the Devices page says why; the trainer's resistance arrives as the rider reaches
+  the climb; the bridge tests pass; and Chris has ridden it with the Clicks.
+- **Status 20 Dec:** built. Bridge: controllers connect one at a time, are never moved by name, the states of
+  the pods are merged, an `FF 03` frame marks a pod locked, Y stands in for "-" without a working left pod. Game:
+  the trainer gets the mean gradient of the road 1 to 4 s ahead at the rider's speed (`main.gd` `_grade_ahead`,
+  `--trainer-lead=N`), eased at up to 3% a second. Bridge tests pass (48, six new with two pretend pods); a test
+  ride starts. Not tried on real Clicks or a real trainer: the 2.5 s lead is an estimate. A lone right pod may
+  still drop after about a minute idle (docs/zwift_controllers.md 9.3). The installed build has the old bridge
+  until a new install build is made.
+
 ## Next
 
 ### V-006 Ride start time
