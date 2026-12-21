@@ -24,6 +24,8 @@ var road_props: Node3D  # scripts/road_props.gd: drains, cones, bus stops, give-
 var xings: Node3D       # scripts/street_xings.gd: zebra / pelican crossings and signal junctions
 var scatter: Scatter
 var rider: Rider
+const Oncoming := preload("res://scripts/oncoming.gd")
+var oncoming: Oncoming
 var cam: CameraRig
 var world: WorldData
 var ui: CanvasLayer
@@ -1000,8 +1002,13 @@ func _start_ride(dir: String, wk: Dictionary, start_km: float) -> void:
 	for sg in seg_tracker.segs:
 		field_max = maxi(field_max, SegLib.field_of(sg).size())
 	rt.mark("climbs")
+	if not is_velodrome and not args.has("no-oncoming") and oncoming == null:
+		oncoming = Oncoming.new()
+		add_child(oncoming)
 	_make_ghosts(field_max)
 	_hide_ghosts()
+	if oncoming != null:
+		oncoming.reset()
 	rt.mark("ghosts")
 	_race_hold = null
 	lap = 0
@@ -1445,6 +1452,8 @@ func _ride(dt: float) -> void:
 	seg_signs.update(s, world.length, world.closed, Settings.world_style == "holo", Settings.reveal_ahead, Settings.reveal_behind)
 	_place_rider(dt)
 	if not is_velodrome:
+		if oncoming != null and _started:
+			oncoming.tick(world, s, keep_left, dt)
 		xings.update(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
 		if jr != null:
 			jr.update_xings(rider.global_position, world.pose_at(s)["flat_forward"], v, dt)
@@ -2467,6 +2476,8 @@ func _journey_switched(shift: Vector3) -> void:
 	if weather != null and weather.has_method("shifted"):
 		weather.call("shifted", shift)
 	_hide_ghosts()
+	if oncoming != null:
+		oncoming.reset()
 	_race_hold = null
 	_in_climb = null
 	_descents.clear()
@@ -2502,6 +2513,8 @@ func _finish() -> void:
 	if state == State.SUMMARY:
 		return
 	state = State.SUMMARY
+	if oncoming != null:
+		oncoming.reset()
 	_hide_ghosts()
 	if jr != null:
 		_journey_save()

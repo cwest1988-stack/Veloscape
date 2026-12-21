@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 // Leaf cards for trees, bushes and hedges. Instance colour tints the foliage.
 
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
@@ -45,7 +46,11 @@ void fragment() {
 	if (rv_m.x < 0.5) {
 		discard;
 	}
-	vec4 leaf = texture(leaf_tex, UV);
+	vec2 p = UV * 64.0;
+	vec2 dx = dFdx(p);
+	vec2 dy = dFdy(p);
+	vec2 uv = pixel_ppm > 0.0 ? px_aa_point(p, dx, dy) / 64.0 : UV;
+	vec4 leaf = textureGrad(leaf_tex, uv, dFdx(UV), dFdy(UV));
 	// Alpha scissor with alpha-to-coverage: smooth leaf edges when MSAA is on.
 	ALPHA = leaf.a;
 	if (fade_distance > 0.0) {
@@ -56,7 +61,7 @@ void fragment() {
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(leaf_tex, 0));
 	// Darker, cooler foliage deep inside / lower in the crown.
 	float inner = mix(0.62, 1.0, smoothstep(0.25, 0.95, v_height));
-	ALBEDO = leaf.rgb * base_color * COLOR.rgb * inner;
+	ALBEDO = px_quant(leaf.rgb * base_color * COLOR.rgb * inner, floor(p), 1.0 - px_aa_fade(dx, dy));
 	NORMAL = v_normal_view;
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.25;

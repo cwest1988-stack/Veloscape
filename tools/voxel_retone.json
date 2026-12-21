@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "wall_json": "assets/textures_hd2d/country/wall.json",
+  "contrast": 1.0,
+  "tones": {
+    "cots": {"prefix": "Honey_Stone_", "roof": "cots_slate", "lift": 1.0},
+    "redsand": {"prefix": "Red_Sandstone_", "roof": "welsh_slate", "lift": 1.0},
+    "slate": {"prefix": "Slate_Stone_", "roof": "lakeland_slate", "lift": 1.0},
+    "lime": {"prefix": "Grey_Limestone_", "roof": "welsh_slate", "lift": 1.0},
+    "grit": {"prefix": "Dark_Gritstone_", "roof": "grit_flags", "lift": 1.0},
+    "sand": {"prefix": "Sandstone_", "roof": "sand_flags", "lift": 1.0},
+    "granite": {"prefix": "Granite_Stone_", "roof": "delabole_slate", "lift": 1.0},
+    "whin": {"prefix": "Whin_Stone_", "roof": "scots_slate", "lift": 1.0}
+  },
+  "roofs": {
+    "welsh_slate": "4e5560", "lakeland_slate": "505a63", "cots_slate": "7c7460",
+    "grit_flags": "6a6557", "sand_flags": "6e6a5c", "red_flags": "8a5e52",
+    "delabole_slate": "5f676b", "scots_slate": "50575e"
+  },
+  "jobs": [
+    {"src": "cottage_row/C6_Stone_Row.glb", "tones": ["sand"]}
+  ]
+}

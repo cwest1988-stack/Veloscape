@@ -1,0 +1,99 @@
+{
+  "wall": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      0
+    ],
+    "retone": ""
+  },
+  "flags": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      3
+    ],
+    "retone": ""
+  },
+  "earth": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      2
+    ],
+    "retone": ""
+  },
+  "grass": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      4
+    ],
+    "retone": ""
+  },
+  "door": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      1,
+      2
+    ],
+    "retone": ""
+  },
+  "metal": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      2,
+      2
+    ],
+    "retone": ""
+  },
+  "wash": {
+    "from": "semi/01_Red_Brick_Classic.glb",
+    "cell": [
+      1,
+      6
+    ],
+    "retone": ""
+  },
+  "window": {
+    "from": "semi/01_Red_Brick_Classic.glb",
+    "cell": [
+      3,
+      1
+    ],
+    "retone": ""
+  },
+  "window_emissive": {
+    "from": "semi/01_Red_Brick_Classic.glb",
+    "cell": [
+      3,
+      1
+    ],
+    "retone": "",
+    "atlas": "emissive"
+  },
+  "dressings": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      0
+    ],
+    "retone": ""
+  },
+  "barn": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      0
+    ],
+    "retone": ""
+  },
+  "setts": {
+    "from": "farm/F1_Stone_Bank_Barn.glb",
+    "cell": [
+      0,
+      1
+    ],
+    "retone": ""
+  }
+}

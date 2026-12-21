@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 #include "res://shaders/winter_snow.gdshaderinc"
 global uniform float season;
 // Railway bridge abutments and end walls (rail_bridges.gd): a 1.8 m brick tile (the house kit's dark
@@ -44,7 +45,11 @@ void fragment() {
 		vec3 tf = normalize(vec3(-nf.z, 0.0, nf.x));
 		float uo = dot(world_origin, dot(tf, t) > 0.99999 ? tf.xz : t.xz);
 		vec2 uv = vec2(u, v_world.y) / tile;
-		col = texture(brick_tex, uv + vec2(fract(uo / tile), 0.0)).rgb * tint;
+		vec2 brick_uv = uv + vec2(fract(uo / tile), 0.0);
+		if (pixel_ppm > 0.0) {
+			brick_uv = px_snap(brick_uv * tile, px_k(uv * tile)) / tile;
+		}
+		col = textureGrad(brick_tex, brick_uv, dFdx(uv), dFdy(uv)).rgb * tint;
 		float l = dot(col, vec3(0.3, 0.59, 0.11));
 		col = mix(col, vec3(l) * vec3(0.78, 0.86, 1.08) * 0.9, blue * 0.75);     // blue engineering brick
 		col *= 0.8 + 0.35 * texture(noise_tex, uv * 0.13 + vec2(fract(uo / tile * 0.13), 0.0)).r;
@@ -64,7 +69,8 @@ void fragment() {
 		float rb_sn = ws_top_mask(v_world, n.y, 0.55, 0.80, season) * 0.92;
 		col = mix(col, ws_snow_color(v_world, n.y), rb_sn);
 	}
-	ALBEDO = col;
+	vec2 plane = abs(n.y) > 0.7 ? v_world.xz : vec2(dot(v_world, normalize(vec3(-n.z, 0.0, n.x))), v_world.y);
+	ALBEDO = px_quant(col, px_cell(plane), px_k(plane));
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.25;
 	EMISSION = reveal_color.rgb * rv_m.y * 1.3;

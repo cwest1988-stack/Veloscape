@@ -14,6 +14,7 @@ uniform bool use_normal_tex = false;
 uniform bool use_rough_tex = false;
 uniform float roughness = 0.8;
 uniform float alpha_cut = 0.0;   // > 0: alpha scissor (leaves)
+uniform bool painted_grid = false;
 uniform float px_texels = 160.0;  // HD-2D: texels across the model's texture (its painted resolution)
 uniform bool whole_instance = true;   // false for wall sections (sliced at the reveal edge)
 // Cut-out leaf cards (low-poly trees and bushes): normals bent outwards from the canopy centre so
@@ -68,7 +69,14 @@ void fragment() {
 	float pk = 0.0;
 	vec2 pcell = vec2(0.0);
 	if (use_albedo_tex) {
-		if (pixel_ppm > 0.0) {
+		if (painted_grid && pixel_ppm > 0.0) {
+			// Read the actual painted grid, including non-square signs and leaf cards.
+			vec2 size = vec2(textureSize(albedo_tex, 0));
+			vec2 p = UV * size;
+			vec2 dx = dFdx(p);
+			vec2 dy = dFdy(p);
+			c *= textureGrad(albedo_tex, px_aa_point(p, dx, dy) / size, dx / size, dy / size);
+		} else if (pixel_ppm > 0.0) {
 			// HD-2D: the model's texture read on a coarse grid, each texel the average of what it covers
 			float ptx = alpha_cut > 0.0 ? px_texels * 0.5 : px_texels;      // leaves: bigger clusters of pixels
 			vec2 fw = fwidth(UV) * ptx;
@@ -79,6 +87,12 @@ void fragment() {
 		} else {
 			c *= texture(albedo_tex, UV);
 		}
+	} else if (pixel_ppm > 0.0) {
+		// Untextured metalwork and lamp posts: small flecks in the paint.
+		vec2 plane = vec2(v_world.x + v_world.z, v_world.y);
+		pcell = px_cell(plane);
+		pk = px_k(plane);
+		c.rgb *= 1.0 + pk * (floor(px_hash(pcell) * 4.0) - 1.5) * 0.055;
 	}
 	float cut = alpha_cut;
 	if (season_kind == 1 && alpha_cut > 0.0) {

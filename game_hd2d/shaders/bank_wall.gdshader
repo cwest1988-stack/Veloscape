@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 #include "res://shaders/winter_snow.gdshaderinc"
 global uniform float season;
 // V-014 bank walls (bank_mesh.gd; from rail_brick.gdshader). UV2.x is the part: 0 the wall face, the house kit's
@@ -49,7 +50,11 @@ void fragment() {
 		col = mix(col, col * vec3(0.8, 0.86, 0.7), smoothstep(0.62, 0.8, texture(noise_tex, v_world.xz * 0.11 + 3.1).r) * 0.5);
 	} else {
 		vec2 uv = vec2(v_uv.x, v_uv.y) / tile;
-		col = texture(brick_tex, uv).rgb * red_tint;
+		vec2 brick_uv = uv;
+		if (pixel_ppm > 0.0) {
+			brick_uv = px_snap(brick_uv * tile, px_k(uv * tile)) / tile;
+		}
+		col = textureGrad(brick_tex, brick_uv, dFdx(uv), dFdy(uv)).rgb * red_tint;
 		float l = dot(col, vec3(0.3, 0.59, 0.11));
 		col = mix(col, vec3(l) * vec3(0.78, 0.86, 1.08) * 0.9, blue * 0.8);
 		col *= 0.82 + 0.3 * texture(noise_tex, uv * 0.13).r;
@@ -66,7 +71,8 @@ void fragment() {
 	if (wk > 0.001 && n.y > 0.55) {
 		col = mix(col, ws_snow_color(v_world, n.y), ws_top_mask(v_world, n.y, 0.55, 0.80, season) * 0.92);
 	}
-	ALBEDO = col;
+	vec2 plane = v_uv;
+	ALBEDO = px_quant(col, px_cell(plane), px_k(plane));
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.25;
 	EMISSION = reveal_color.rgb * rv_m.y * 1.3;

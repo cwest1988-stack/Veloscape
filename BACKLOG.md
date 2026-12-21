@@ -171,7 +171,12 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   rebuilt route and one retrofitted route.
 
 ### V-012 Regional house models
-- **Owner:** unassigned. Written for ChatGPT / Codex; Chris hands it over.
+- **Owner:** Codex. M1 reviewed. The owner approved the C6 sandstone pilot, which is installed.
+- **C6 check:** the offline Weardale preview selected the new model for three loaded rows. Wave 1
+  awaits the honey-stone and legacy-world choices in the brief.
+- **M1 review:** `docs/shots/regional_models/M1/`. Sandstone, gritstone and Teesdale whitewash
+  are installed. Limestone is held for G2. The offline Stanhope preview confirmed farm selection
+  by category and exposed the expected stone mismatch (gritstone farm in a sandstone region).
 - **Evidence:** the stone house models come in sandstone, gritstone and honey Cotswold stone only, plus one
   limestone bungalow. Since V-011 each region asks for its own stone, so the Lakes (slate), Cornwall (granite)
   and others get the nearest stand-in, and Weardale's row houses are gritstone beside sandstone walls.
@@ -502,6 +507,19 @@ These need Chris's choices before they become items. One line each is enough.
   with brick towns and stone villages?
 
 ## Done
+
+- 21 Dec 2026 — V-021 Pixel riders for oncoming traffic (`512901c9`, Codex). Both Garage v14 riders on
+  the Aeroad and SuperSix through SpriteRider. 16 views and 8 pedal frames per kit. Verified a live
+  pass, all four sheets and camera directions with `tools/test_oncoming.gd` and a studio preview.
+
+- 21 Dec 2026 — V-020 Random oncoming cyclists (`690bb04f`, Codex). One animated Classic rider with
+  varied kit and pace on outdoor rides. Checked left and right traffic, loop seams, ring avoidance,
+  open ends and reset with `tools/test_oncoming.gd`. Verified a pass on Sogocycle in chase view.
+
+- 21 Dec 2026 — V-019 Match ride scenery to the pixel art (`9a7ebddf`, Codex). 42 models, 71 shared
+  textures. Seasonal foliage, rail bridges, embankments, bank masonry, metalwork and pigeons use the
+  pixel grid. `tools/check_scenery.gd` verified 84 near and far meshes before sprite substitution.
+  Sogocycle spring km 4.017 and autumn km 4.64 reached gameplay.
 
 - 18 Dec 2026 — README rewritten to match the game (`2ea6381e`).
 - 19 Dec 2026 — A fresh checkout of main crashed when a ride started (graphics device reset, 5 of 6 test
