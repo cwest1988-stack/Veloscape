@@ -1,7 +1,8 @@
 """Procedural roadside plan: what lines each side of the road, decided from the terrain.
 
 The rules are written up for the owner in docs/roadside_rules.md (with the sources behind them).
-Nothing here comes from map data except where the villages and towns are (OSM buildings).
+Nothing here comes from map data except where the villages and towns are (OSM buildings, and housing land
+where the map hasn't drawn the houses) and the map's land use beside the road.
 
 1. Settings. Every route sample gets one of five settings (per side, both sides usually agree):
      VILLAGE   villages and towns (from the map) - house frontage, pavements, street lights
@@ -81,6 +82,39 @@ URBAN_MIN = 150.0        # m: shortest such stretch
 URBAN_RES = 5.0          # m: land-use raster for the probes
 URBAN_CTX = 800.0        # m: square round the road in which ...
 URBAN_CTX_SHARE = 0.25   # ... this much mapped town land makes a riverside / unmapped scrap town parkland, not fields
+# Houses on housing estates the map hasn't drawn (backlog V-015; Chris, 19 Dec 2026, after a 9 km loop through
+# Sunderland's suburbs: "hardly any houses where rendered, why?"). The map has the estates' streets and their housing
+# land (landuse=residential, osm.is_housing) but few house outlines, so TOWN_BUILDINGS found almost nothing built-up
+# and the rest became lawns and railings. A side of the road is built-up as well where housing land covers
+# HOUSING_SHARE of its URBAN_PROBE points, averaged over 100 m, with the outline rule's 60 m vote and 200 m gap
+# joining, for at least HOUSING_MIN m (housing_runs), and only in an estate whose houses the map hasn't drawn
+# (housing_gate). Measured on 7 offline Durham / Northumberland routes, every world's street map and the loop:
+HOUSING_SHARE = 0.5      # over half the 12-55 m band (a garden and a house); 0.4 or 0.6 move the loop's 5.7 km by 0.25
+HOUSING_MIN = 250.0      # m: 95% of residential polygons with at most 3 buildings (399) are shorter than 209 m
+HOUSING_CTX = URBAN_CTX  # m: square round the point in which ...
+HOUSING_CTX_SHARE = 0.25  # ... this much of the land (not the sea, a river or a lake) is housing land: an estate.
+                          # Inland towns 0.28-0.84, Weardale and Rookhope 0.06-0.21 (measured on the whole square)
+HOUSING_UNDRAWN = 0.3    # ... and this much of it undrawn: the loop 0.5-1, Bishop Auckland 0.8-1, Morpeth, Hexham <0.15
+# Only on a street a house can front: not a trunk road or motorway (junctions.ROAD_RANK 8-9; estates back onto
+# them behind a verge, the A167 at Durham and the loop's dual carriageway) and not a path or cycle track (its class's
+# half width under HOUSING_HW_MIN, osm.HIGHWAY_HALF_WIDTH 1.0-1.7 m, route.class_half_width, whatever a width tag
+# says; the C2C's old railway past Sunderland's estates). There the outline rule alone decides, as before.
+HOUSING_RANK_MAX = 7
+HOUSING_HW_MIN = 2.0
+# A stretch built-up only by housing land is an estate of a town (houses.py: no cottages, no village church) where
+# town land (URBAN) is URBAN_CTX_SHARE of the land in the ESTATE_TOWN_CELLS x HOUSING_CELL square round its middle;
+# else it is a village whose houses the map hasn't drawn, dressed as any village of its length. Measured: the loop
+# 0.64-0.67, Crimdon's estates 0.58, Whitehaven 0.50-0.55, Bishop Auckland 0.33; Wolsingham 0.19, Langwathby (an Eden
+# Valley village, C2C s04) 0.09
+ESTATE_TOWN_CELLS = 11   # 1.76 km
+HOUSING_BARE_R = 40.0    # m: housing land with no outline centre this near is undrawn (2-3 house plots)
+HOUSING_CELL = HOUSING_CTX / 5   # m: the square is counted in 5 x 5 cells (on the journey's own plane, route.proj
+                                 # ox / oz, so the sections of a journey judge the same estate alike) ...
+HOUSING_CELL_RES = 20.0  # m: ... at points this far apart
+HOUSING_GAP_EMPTY = 0.5  # housing_runs: a gap this much of whose points have no probe on housing land stays open
+                         # (the loop's school frontage 0.65; an estate behind a verge 0)
+HOUSING_RES = URBAN_RES  # m: housing land raster for the probes ...
+HOUSING_BLOCK = 512.0    # m: ... made in blocks this size, only where probes fall (any length of route)
 MIN_SETTING = 400.0      # m: shortest run of lane / farmland / moor (woods MIN_WOOD)
 MIN_WOOD = 300.0
 MOOR_HYST = 8.0          # m of height either side of the upland line before the road counts as moor
@@ -145,6 +179,57 @@ def _pick_u(p, u: float) -> int:
     return int(min(np.searchsorted(c, u, side="right"), len(p) - 1))
 
 
+def housing_runs(share, spacing: float = SPACING, min_len: float = HOUSING_MIN, closed: bool = False) -> np.ndarray:
+    """Built-up by housing land along one side of a road (V-015): share = the side's share of probes on housing land
+    per point, `spacing` m apart. Averaged over 100 m and above HOUSING_SHARE, then smoothed as _town_mask smooths
+    the outline rule (60 m majority vote, gaps under 200 m joined); runs still shorter than min_len are dropped
+    (a farmhouse's garden mapped as residential is no village; side streets pass junctions.STREET_MIN, as the
+    outline rule has no length for them). closed: a loop whose last point is its first; it is measured round the
+    lap line, so an estate across the start / finish is one run.
+    A gap where most points have no probe on housing land (HOUSING_GAP_EMPTY of them; the share is 0 where
+    housing_gate fails too) is not joined: the map has something else beside the road there (a school's grounds, a
+    green, a field), not an estate set back behind a verge (the loop's school frontage at km 4.0)."""
+    share = np.asarray(share, np.float64)
+    n = len(share)
+    if not n or not (share > 0).any():
+        return np.zeros(n, bool)
+    if closed and n > 2:
+        m = _housing_runs_ring(share[:-1], spacing, min_len)
+        return np.r_[m, m[:1]]
+    m = uniform_filter1d(share, max(1, int(100 / spacing)), mode="nearest") >= HOUSING_SHARE
+    m = uniform_filter1d(m.astype(np.float64), max(1, int(60 / spacing)), mode="nearest") > 0.5
+    for a, b in _runs(~m):
+        if a > 0 and b < len(m) and (b - a) * spacing < 200.0 and not _empty(share[a:b]):
+            m[a:b] = True
+    for a, b in _runs(m):
+        if (b - a) * spacing < min_len:
+            m[a:b] = False
+    return m
+
+
+def _empty(share) -> bool:
+    """A gap in housing_runs with no housing land in it."""
+    return bool(np.mean(share <= 0.0) >= HOUSING_GAP_EMPTY)
+
+
+def _housing_runs_ring(share, spacing, min_len):
+    """housing_runs round a loop (share has no repeated last point): filtered wrapped, and the gaps and runs
+    measured across the lap line (the arrays are turned to start where one ends, then turned back)."""
+    m = uniform_filter1d(share, max(1, int(100 / spacing)), mode="wrap") >= HOUSING_SHARE
+    m = uniform_filter1d(m.astype(np.float64), max(1, int(60 / spacing)), mode="wrap") > 0.5
+    for fill, short in ((True, 200.0), (False, min_len)):
+        # join gaps under 200 m (with housing land in them), then drop runs under min_len
+        if m.all() or not m.any():
+            break
+        k = int(np.flatnonzero(m == fill)[0])         # start on a `fill` sample: no run of the other kind is cut
+        r, sh = np.roll(m, -k), np.roll(share, -k)
+        for a, b in _runs(r if not fill else ~r):
+            if (b - a) * spacing < short and (not fill or not _empty(sh[a:b])):
+                r[a:b] = fill
+        m = np.roll(r, k)
+    return m
+
+
 class RoadsidePlan:
     SPACING = SPACING
     def __init__(self, route, seed: int, style: str, upland_m: float, osm_buildings=(), log=print, cover=None, water=None,
@@ -166,8 +251,20 @@ class RoadsidePlan:
         self._bank = None           # (British) samples whose stretch has the region's "bank" lowland (Cornish hedges)
         if regions is not None:
             self._region_rules()
+        self._cover = cover
+        self._hblocks = {}                          # housing land raster blocks (housing_at)
+        self._hcells = {}                           # housing / undrawn counts per HOUSING_CELL (housing_gate)
+        # map building centres, one tree for the outline rule, its sides and the undrawn-estate test
+        self._bcentres = np.array([b.pts.mean(0) for b in osm_buildings]) if len(osm_buildings) else np.zeros((0, 2))
+        self._btree = cKDTree(self._bcentres) if len(self._bcentres) else None
         self.town = self._town_mask(osm_buildings)
         self.town_side = self._town_sides(osm_buildings)   # (2, n): built-up on that side (houses there)
+        # Housing land without outlines (V-015) adds its own built-up sides; where it adds nothing, both are as before.
+        self.outline_town, self.outline_side = self.town, self.town_side
+        self.housing_side = self._housing_sides()   # (2, n): built-up by housing land on that side
+        self.town, self.town_side = self._with_housing(self.town, self.town_side, self.housing_side,
+                                                       bool(getattr(route, "closed", False)))
+        self._sided()
         self.urban_open, self.sea_side = self._urban_sides(cover, water)   # (2, n): town park / seafront, sea beside
         self._features()
         self.kind = np.zeros((2, n), np.int8)       # boundary per side (si 0 = left / side -1)
@@ -226,8 +323,7 @@ class RoadsidePlan:
         route = self.route
         if not len(buildings):
             return np.zeros(route.n, bool)
-        C = np.array([b.pts.mean(0) for b in buildings])
-        tree = cKDTree(C)
+        C, tree = self._bcentres, self._btree
         cnt = np.array([len(L) for L in tree.query_ball_point(np.column_stack([route.x, route.z]), r=50.0)],
                        np.float64)
         dens = uniform_filter1d(cnt, int(100 / SPACING), mode="nearest") / 2.0   # per 100 m (both sides)
@@ -251,8 +347,7 @@ class RoadsidePlan:
         out = np.stack([self.town.copy(), self.town.copy()])
         if not len(buildings) or not self.town.any():
             return out
-        C = np.array([b.pts.mean(0) for b in buildings])
-        tree = cKDTree(C)
+        C, tree = self._bcentres, self._btree
         P = np.column_stack([route.x, route.z])
         idx = np.arange(n)
         a, b = np.maximum(idx - 2, 0), np.minimum(idx + 2, n - 1)
@@ -274,6 +369,218 @@ class RoadsidePlan:
                 if (r1 - r0) * SPACING >= ONE_SIDE_MIN:
                     out[si, r0:r1] = False
         return out
+
+    # -- housing land (V-015) ------------------------------------------------------
+    @property
+    def has_housing(self) -> bool:
+        """The map has housing land somewhere (so side streets test it too)."""
+        if not hasattr(self, "_has_housing"):
+            from .osm import is_housing
+            areas = getattr(self._cover, "areas", ())
+            self._has_housing = any(is_housing(a) for a in areas)
+        return self._has_housing
+
+    def _journey_shift(self):
+        """(ox, oz): this world's offset on its journey's plane (0, 0 for a world of its own). The housing raster
+        blocks and the estate cells are laid out on that plane, so neighbouring sections of a journey, which differ
+        by whole terrain tiles, cut the map into the same squares and agree where they overlap."""
+        proj = getattr(self.route, "proj", None)
+        return float(getattr(proj, "ox", 0.0) or 0.0), float(getattr(proj, "oz", 0.0) or 0.0)
+
+    def _land_at(self, px, pz) -> np.ndarray:
+        """The map's land at these points, as the land-cover raster has it: landcover.LAND_HOUSING (housing land),
+        LAND_WATER (the sea, a river or lake) or 0 (any other land, or none mapped). All 0 without map land use. The
+        raster is made in HOUSING_BLOCK m blocks at HOUSING_RES m, each once, only where points fall."""
+        px = np.asarray(px, np.float64)
+        pz = np.asarray(pz, np.float64)
+        out = np.zeros(px.shape, np.uint8)
+        if not self.has_housing or not px.size:
+            return out
+        ox, oz = self._journey_shift()
+        npx = int(np.ceil(HOUSING_BLOCK / HOUSING_RES)) + 1
+        bi = np.floor((px + ox) / HOUSING_BLOCK).astype(np.int64)
+        bj = np.floor((pz + oz) / HOUSING_BLOCK).astype(np.int64)
+        for i, j in np.unique(np.column_stack([bi.ravel(), bj.ravel()]), axis=0):
+            key = (int(i), int(j))
+            r = self._hblocks.get(key)
+            x0, z0 = key[0] * HOUSING_BLOCK - ox, key[1] * HOUSING_BLOCK - oz
+            if r is None:
+                r = self._hblocks[key] = self._cover.housing_codes(x0, z0, HOUSING_RES, npx, npx)
+            sel = (bi == i) & (bj == j)
+            c = np.clip(np.round((px[sel] - x0) / HOUSING_RES).astype(np.int64), 0, npx - 1)
+            rr = np.clip(np.round((pz[sel] - z0) / HOUSING_RES).astype(np.int64), 0, npx - 1)
+            out[sel] = r[rr, c]
+        return out
+
+    def housing_at(self, px, pz) -> np.ndarray:
+        """Is the map's land at these points housing land, as the land-cover raster has it? All False without map land
+        use."""
+        from .landcover import LAND_HOUSING
+        return self._land_at(px, pz) == LAND_HOUSING
+
+    def _housing_cell(self, i: int, j: int):
+        """(housing points, undrawn housing points, land points, town points) of HOUSING_CELL cell (i, j) on the
+        journey's plane, counted at HOUSING_CELL_RES m. A housing point is undrawn with no outline centre within
+        HOUSING_BARE_R. The sea, rivers and lakes are not land: a seafront estate is judged on its land, not on half a
+        square of sea. Town points: housing land and the rest of the map's town land (estate_in_town)."""
+        key = (i, j)
+        c = self._hcells.get(key)
+        if c is None:
+            from .landcover import LAND_HOUSING, LAND_TOWN, LAND_WATER
+            ox, oz = self._journey_shift()
+            k = (np.arange(int(round(HOUSING_CELL / HOUSING_CELL_RES))) + 0.5) * HOUSING_CELL_RES
+            gx, gz = np.meshgrid(i * HOUSING_CELL + k - ox, j * HOUSING_CELL + k - oz)
+            land = self._land_at(gx.ravel(), gz.ravel())
+            hs = land == LAND_HOUSING
+            h = int(hs.sum())
+            if not h or self._btree is None:
+                bare = h
+            else:
+                d, _ = self._btree.query(np.column_stack([gx.ravel()[hs], gz.ravel()[hs]]),
+                                         distance_upper_bound=HOUSING_BARE_R)
+                bare = int(np.isinf(d).sum())
+            c = self._hcells[key] = (h, bare, int((land != LAND_WATER).sum()), h + int((land == LAND_TOWN).sum()))
+        return c
+
+    def housing_gate(self, x, z) -> np.ndarray:
+        """Per point: in an estate whose houses the map hasn't drawn. In the HOUSING_CTX square round the point (its
+        cell and two cells each way) housing land covers HOUSING_CTX_SHARE of the land and HOUSING_UNDRAWN of it has
+        no outlines. Where the map draws its houses the outline rule already knows the town (V-015 adds nothing
+        there), and a strip of housing land in the country (a ribbon, a farm, a river bank) is no estate."""
+        x = np.asarray(x, np.float64)
+        z = np.asarray(z, np.float64)
+        out = np.zeros(len(x), bool)
+        if not self.has_housing or not len(x):
+            return out
+        ox, oz = self._journey_shift()
+        ij = np.column_stack([np.floor((x + ox) / HOUSING_CELL), np.floor((z + oz) / HOUSING_CELL)]).astype(np.int64)
+        keys, inv = np.unique(ij, axis=0, return_inverse=True)
+        g = np.zeros(len(keys), bool)
+        for k, (i, j) in enumerate(keys):
+            h = bare = tot = 0
+            for di in range(-2, 3):
+                for dj in range(-2, 3):
+                    ch, cb, ct, _ = self._housing_cell(int(i) + di, int(j) + dj)
+                    h, bare, tot = h + ch, bare + cb, tot + ct
+            g[k] = h > 0 and h >= HOUSING_CTX_SHARE * tot and bare >= HOUSING_UNDRAWN * h
+        return g[np.asarray(inv).ravel()]
+
+    def estate_in_town(self, x: float, z: float) -> bool:
+        """Is this point of an estate in a town: town land (housing or other URBAN) on URBAN_CTX_SHARE of the land in
+        the ESTATE_TOWN_CELLS x HOUSING_CELL square round it (on the journey's plane, as housing_gate)? A village
+        whose houses the map hasn't drawn has its own housing land and fields round it."""
+        ox, oz = self._journey_shift()
+        i0, j0 = int(np.floor((x + ox) / HOUSING_CELL)), int(np.floor((z + oz) / HOUSING_CELL))
+        r = ESTATE_TOWN_CELLS // 2
+        land = town = 0
+        for di in range(-r, r + 1):
+            for dj in range(-r, r + 1):
+                _, _, cl, ct = self._housing_cell(i0 + di, j0 + dj)
+                land, town = land + cl, town + ct
+        return town > 0 and town >= URBAN_CTX_SHARE * land
+
+    def housing_share(self, x, z, half_width) -> np.ndarray:
+        """(2, n): per side of a line of points (a route, or a side street's points) the share of its URBAN_PROBE
+        points, measured beyond the road edge, on housing land, where the point is in an undrawn estate
+        (housing_gate; 0 elsewhere). Side 0 is the left (-1), as everywhere."""
+        x = np.asarray(x, np.float64)
+        z = np.asarray(z, np.float64)
+        n = len(x)
+        out = np.zeros((2, n))
+        if not self.has_housing or n < 2:
+            return out
+        idx = np.arange(n)
+        a, b = np.maximum(idx - 2, 0), np.minimum(idx + 2, n - 1)
+        tx, tz = x[b] - x[a], z[b] - z[a]
+        L = np.maximum(np.hypot(tx, tz), 1e-6)
+        nx, nz = -tz / L, tx / L                       # towards side +1 (scatter._route_side)
+        hw = np.broadcast_to(np.asarray(half_width, np.float64), (n,))
+        for si, sd in enumerate((-1.0, 1.0)):
+            for off in URBAN_PROBE:
+                d = hw + off
+                out[si] += self.housing_at(x + nx * sd * d, z + nz * sd * d)
+        out /= len(URBAN_PROBE)
+        some = out.max(0) > 0
+        if some.any():
+            gate = np.zeros(n, bool)
+            gate[some] = self.housing_gate(x[some], z[some])
+            out[:, ~gate] = 0.0
+        return out
+
+    def _housing_sides(self) -> np.ndarray:
+        """(2, n): where each side of the route is built-up by housing land (housing_runs; round a loop's lap line
+        on a loop)."""
+        route = self.route
+        out = np.zeros((2, route.n), bool)
+        if not self.has_housing:
+            return out
+        hw = np.asarray(route.half_width, np.float64) if hasattr(route, "half_width") else np.full(route.n, 3.0)
+        share = self.housing_share(route.x, route.z, hw)
+        rank = np.rint(np.asarray(getattr(route, "road_rank", np.full(route.n, 4.0)), np.float64))
+        hw0 = np.asarray(getattr(route, "class_half_width", hw), np.float64)   # (a width tag narrows hw, not this)
+        share[:, (rank > HOUSING_RANK_MAX) | (hw0 < HOUSING_HW_MIN)] = 0.0    # no house fronts these
+        self.housing_probe = share                  # (kept for the debug dump and the tests)
+        closed = bool(getattr(route, "closed", False))
+        for si in range(2):
+            out[si] = housing_runs(share[si], SPACING, closed=closed)
+        return out
+
+    def _sided(self):
+        """Every built-up sample has houses on at least one side (tools/add_regions.py relies on it too). The rules
+        keep to it; should a later change break it, the sample takes the sides of the nearest sample that has some
+        (or stops being built-up), with a warning, rather than stopping the build."""
+        bad = self.town & ~self.town_side[0] & ~self.town_side[1]
+        if not bad.any():
+            return
+        self.log(f"  WARNING: {bad.sum() * SPACING:.0f} m of built-up road had houses on neither side; "
+                 f"given its nearest neighbour's")
+        self.town, self.town_side = self.town.copy(), self.town_side.copy()
+        has = np.flatnonzero(self.town_side[0] | self.town_side[1])
+        b = np.flatnonzero(bad)
+        if not len(has):
+            self.town[b] = False
+            return
+        j = np.searchsorted(has, b)
+        lo, hi = has[np.maximum(j - 1, 0)], has[np.minimum(j, len(has) - 1)]
+        self.town_side[:, b] = self.town_side[:, np.where(b - lo <= hi - b, lo, hi)]
+
+    @staticmethod
+    def _with_housing(town, town_side, housing, closed=False):
+        """The built-up road and its sides with the housing land's sides added: a side is built-up by its outlines
+        (as before) or its housing land, and the road wherever either side is. town, town_side: the outline rule's.
+        A gap under 200 m is joined as in _town_mask, and each side built-up at either end of it carries on across
+        (houses on at least one side: an estate that changes sides of the road gets no bare lawn between). That
+        includes a gap between a village the map has drawn and its undrawn estate: one place, not a village, a
+        stretch of railings and town signs, then an estate. (_town_mask has joined the outline rule's own gaps.)
+        So where both sides stop for under 200 m (a park or a school's grounds both sides, a trunk roundabout between
+        estates) the place carries on with houses, as the outline rule's drawn towns do: a town split there would get
+        speed signs, village-fringe houses and, for a short piece, a village's church (tried on Crimdon, which split
+        into five with a 386 m "village" at its start). A side stopped with the other going on stays open
+        (housing_runs, HOUSING_GAP_EMPTY).
+        closed: a loop whose last point is its first; a gap across its lap line is joined too where the housing land
+        built either end (outline villages either side of it stay as they were). Nothing added: both returned exactly
+        as they were."""
+        if not housing.any():
+            return town, town_side
+        sides = town_side | housing
+        t = sides[0] | sides[1]
+        n = len(t)
+
+        def join(gap, before, after):
+            t[gap] = True
+            for si in range(2):
+                if sides[si, before] or sides[si, after]:
+                    sides[si, gap] = True
+
+        for a, b in _runs(~t):
+            if a > 0 and b < n and (b - a) * SPACING < 200.0:
+                join(slice(a, b), a - 1, b)
+        if closed and n > 2 and t.any() and not t[0] and not t[-1]:
+            k = np.flatnonzero(t)
+            h, g = int(k[0]), int(k[-1]) + 1            # the gap is g..n-1 then 0..h-1 (n-1 is 0 again)
+            if (h + n - 1 - g) * SPACING < 200.0 and not (town[g - 1] and town[h]):
+                join(np.r_[g:n, 0:h], g - 1, h)
+        return t, sides
 
     def _urban_sides(self, cover, water):
         """Per side: town park / riverside / seafront (map land use town, park, beach or the open sea out to ~55 m,
@@ -358,17 +665,28 @@ class RoadsidePlan:
         # How long each built-up stretch is (m), on its own samples and on the road around it out
         # to the next one: a small village or a town (houses.py keeps cottages for the villages).
         # Round a loop, a stretch across the lap line counts as one.
+        # A stretch that only housing land made built-up (no outlines in it, V-015) in a town (estate_in_town) is an
+        # estate, part of the town however short: no cottages here, and no village church (houses.py). One out in the
+        # country is a village the map hasn't drawn the houses of, dressed as any village of its length.
         self.town_len = np.zeros(n)
+        self.estate = np.zeros(n, bool)
         runs = _runs(self.town)
         if runs:
             lens = [(b - a) * SPACING for a, b in runs]
+            est = [bool(self.housing_side.any()) and not self.outline_town[a:b].any() for a, b in runs]
+            for k, (a, b) in enumerate(runs):
+                if est[k]:
+                    est[k] = self.estate_in_town(route.x[(a + b) // 2], route.z[(a + b) // 2])
             if getattr(route, "closed", False) and len(runs) > 1 and runs[0][0] == 0 and runs[-1][1] >= n:
                 lens[0] = lens[-1] = lens[0] + lens[-1]
+                est[0] = est[-1] = est[0] and est[-1]
             mids = np.array([(a + b) / 2.0 for a, b in runs])
             half = np.array([(b - a) / 2.0 for a, b in runs])
             gap = np.abs(idx[:, None] - mids[None, :]) - half[None, :]      # samples to each stretch's edge
-            self.town_len = np.array(lens)[np.argmin(gap, axis=1)]
-        self.small_village = self.town_len <= SMALL_VILLAGE
+            near = np.argmin(gap, axis=1)
+            self.town_len = np.array(lens)[near]
+            self.estate = np.array(est, bool)[near]
+        self.small_village = (self.town_len <= SMALL_VILLAGE) & ~self.estate
 
     def _min_len(self, mask, metres):
         """Drop True runs shorter than `metres`, then fill False gaps shorter than it."""
@@ -763,6 +1081,11 @@ class RoadsidePlan:
                  f"farmland; houses on one side only for {one.sum() * SPACING:.0f} m of "
                  f"{self.town.sum() * SPACING:.0f} m built-up road; town park / seafront "
                  f"{self.urban_open.sum() * SPACING:.0f} m of roadside ({self.sea_side.sum() * SPACING:.0f} m beside the sea)")
+        if self.housing_side.any():
+            hs = (self.town_side & ~self.outline_side).sum(1) * SPACING     # (only what the outlines didn't have)
+            self.log(f"  Estates the map hasn't drawn (housing land): built-up {hs[0]:.0f} m more left, {hs[1]:.0f} m "
+                     f"more right; {(self.town & ~self.outline_town).sum() * SPACING:.0f} m more built-up road than the "
+                     f"outlines give")
 
     # -- 3. gates, grids and furniture -------------------------------------------------------
     def place_gates(self, arms=(), bridges=()):

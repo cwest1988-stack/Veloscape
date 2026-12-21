@@ -603,11 +603,18 @@ class Device:
         self.kind = None             # a Zwift controller's type byte (ZWIFT_KINDS), when known
         self.held: set = set()       # its buttons held down
         self.battery = None
+        self.v2 = False              # a Click v2 pod (its own handshake; the left one can be locked)
+        self.locked = False          # a Click v2 pod that asked for Zwift's daily unlock (an FF 03 frame)
 
     def info(self):
         out = {"name": self.name, "address": self.address, "state": self.state, "control": self.control}
         if self.battery is not None:
             out["battery"] = self.battery
+        if self.role in CONTROLLER_ROLES:
+            if self.kind is not None and self.kind >= 0:
+                out["kind"] = self.kind
+            if self.locked:
+                out["locked"] = True
         return out
 
     def start(self):
@@ -633,7 +640,13 @@ class Device:
             disconnected = asyncio.Event()
             try:
                 self.client = BleakClient(self.address, disconnected_callback=lambda _c: disconnected.set(), timeout=20)
-                await self.client.connect()
+                if self.role in CONTROLLER_ROLES:
+                    # The two pods of a Click v2 (or pads of a Play) one after the other: Windows drops one of two
+                    # connections started together (owner, 20 Dec 2026: "only one connected at a time").
+                    async with self.bridge.pad_lock:
+                        await self.client.connect()
+                else:
+                    await self.client.connect()
                 self.data_count = 0
                 svcs = sorted(s.uuid[4:8] if s.uuid.endswith("-0000-1000-8000-00805f9b34fb") else s.uuid
                               for s in self.client.services)
@@ -647,6 +660,7 @@ class Device:
                 await disconnected.wait()
                 watch.cancel()
                 log(f"{self.role}: disconnected")
+                self.bridge.controller_gone(self)
             except asyncio.CancelledError:
                 return
             except Exception as e:  # noqa: BLE001
@@ -655,7 +669,10 @@ class Device:
                 # Watches (Fitbit, Pixel, Garmin) change their Bluetooth address every so often for
                 # privacy; Windows only follows that for devices paired in its own settings. Look for
                 # the device by name and carry on at its new address.
-                if "not found" in str(e).lower() or type(e).__name__ == "BleakDeviceNotFoundError":
+                # Not a controller: its address never changes ("not found" = asleep), and both pods of a Click v2
+                # share one name, so a search by name would move this pod's job onto the other pod.
+                if self.role not in CONTROLLER_ROLES and (
+                        "not found" in str(e).lower() or type(e).__name__ == "BleakDeviceNotFoundError"):
                     try:
                         if await self._relocate():
                             await self._close_client()
@@ -667,6 +684,7 @@ class Device:
             await self._close_client()
             self.control = False
             self.state = "disconnected"
+            self.bridge.controller_gone(self)
             self.bridge.send_status()
             if not self.want:
                 return
@@ -687,9 +705,10 @@ class Device:
         from bleak import BleakScanner
 
         found = await BleakScanner.discover(timeout=8.0, return_adv=True)
+        taken = {d.address for d in self.bridge.devices.values() if d is not self}
         for addr, (dev, adv) in found.items():
             nm = adv.local_name or dev.name or ""
-            if nm and nm.strip().lower() == self.name.strip().lower() and addr != self.address:
+            if nm and nm.strip().lower() == self.name.strip().lower() and addr != self.address and addr not in taken:
                 log(f"{self.role}: {self.name} is now at {addr} (was {self.address})")
                 self.address = addr
                 self.bridge.config.setdefault("devices", {})[self.role] = {"address": addr, "name": self.name}
@@ -763,20 +782,20 @@ class Device:
             if ZAP_ASYNC not in chars or ZAP_SYNC_RX not in chars:
                 raise RuntimeError(f"{self.name} is not a Zwift controller (Click, Play or Ride)")
             self.held = set()
+            self.locked = False
             await self._notify(ZAP_ASYNC, lambda _s, d: self.bridge.on_controller(self, bytes(d)))
             if ZAP_SYNC_TX in chars:
                 await self._notify(ZAP_SYNC_TX, self._zap_reply)
             # "RideOn" starts a plain session. A Click v2 wants two more bytes and two requests after it.
-            v2 = self.kind in (0x0A, 0x0B)
+            # A scan that missed the pod's type byte (kind None / -1): a "Click" with the newer service is a v2.
+            v2 = self.kind in (0x0A, 0x0B) or (self.kind in (None, -1) and uuid16(0xFC82) in svcs
+                                              and "click" in self.name.lower())
+            self.v2 = v2
             await c.write_gatt_char(ZAP_SYNC_RX, RIDE_ON + (b"\x02\x03" if v2 else b""), response=False)
             if v2:
                 for req in (b"\x00\x08\x00", b"\x00\x08\x10"):
                     await asyncio.sleep(0.1)
                     await c.write_gatt_char(ZAP_SYNC_RX, req, response=False)
-            if self.kind == 0x0B:
-                self.bridge.send_log("Click v2, left pod: its own buttons (arrows and -) stop about a minute after "
-                                     "connecting unless Zwift's own app has unlocked the pod in the last day. "
-                                     "The right pod (+, A, B, Y, Z) needs no unlock.")
             return
         if self.role == "hr":
             if HRS_MEASUREMENT not in chars:
@@ -879,6 +898,9 @@ class Bridge:
         self.config = self._load_config()
         self.fill = HillFill()       # small hills on top of the trainer's own drag
         self._fill_saved_t = 0.0
+        self.pad_lock = asyncio.Lock()   # controllers connect one at a time
+        self.pad_held: set = set()   # the buttons held on all controllers together, as last told to the game
+        self._pad_alt = False        # Y stands in for "-" (see _pads)
 
     # -- config ---------------------------------------------------------------
     def _load_config(self):
@@ -1031,6 +1053,8 @@ class Bridge:
             # Zwift's controllers: by their company id in the advertisement, else by name.
             zw = (getattr(adv, "manufacturer_data", None) or {}).get(ZWIFT_COMPANY)
             kind = zw[0] if zw else (-1 if low.startswith(ZWIFT_NAMES) or uuids & set(ZAP_SERVICES) else None)
+            if kind == -1 and self.zwift_kinds.get(addr, -1) >= 0:
+                kind = self.zwift_kinds[addr]        # this advert came without the type byte: an earlier one had it
             if kind is not None and kind not in (0x01, 0x07):
                 roles = [r for r in roles if r == "controller"] + ["controller"]
                 self.zwift_kinds[addr] = kind
@@ -1069,7 +1093,8 @@ class Bridge:
     def on_controller(self, dev: Device, frame: bytes):
         """One notification from a Zwift controller: tell the game which buttons went down or up
         ({"type": "button", "id": name, "down": bool, "src": role}). The controllers repeat their state
-        several times a second, so only changes are passed on."""
+        several times a second, so only changes are passed on; and a press on the right pod of a Click v2
+        comes from both pods, so the pods' states are merged first (one press, one message)."""
         if dev.data_count == 0:
             log(f"{dev.role}: first frame from {dev.name}: {frame.hex()}")
         dev.data_count += 1
@@ -1078,14 +1103,48 @@ class Bridge:
         if pct is not None and pct != dev.battery:
             dev.battery = pct
             log(f"{dev.role}: {dev.name} battery {pct}%")
+        if frame[:2] == b"\xff\x03" and not dev.locked:
+            # The pod asks for the unlock only Zwift's servers give (docs/zwift_controllers.md 9.2): on the left
+            # pod of a Click v2 the arrows and "-" go dead about a minute after connecting.
+            dev.locked = True
+            log(f"{dev.role}: {dev.name} is locked (asks for Zwift's unlock)")
+            self.send_log(f"{dev.name} is locked: its - and arrows stop after about a minute. Until Zwift's own app "
+                          "has unlocked it (open Zwift, connect the Click, press a button, quit), Y on the right "
+                          "pod shifts down.")
+            self.send_status()
+            self._pads(dev.role)
         held = parse_zap_buttons(frame)
         if held is None:
             return
-        for name in sorted(held - dev.held):
-            self.send({"type": "button", "id": name, "down": True, "src": dev.role})
-        for name in sorted(dev.held - held):
-            self.send({"type": "button", "id": name, "down": False, "src": dev.role})
         dev.held = held
+        self._pads(dev.role)
+
+    def controller_gone(self, dev: Device):
+        """A controller's link went: its buttons are no longer held."""
+        if dev.role in CONTROLLER_ROLES:
+            dev.held = set()
+            self._pads(dev.role)
+
+    def _pads(self, src: str):
+        """Tell the game what changed in the buttons held on all controllers together. A Click v2 without a
+        working left pod (not connected, or locked) has no "-": then Y on its right pod is "-" (owner, 20 Dec
+        2026: "couldnt shift up and down")."""
+        pads = [d for d in self.devices.values() if d.role in CONTROLLER_ROLES and d.state == "connected"]
+        v2 = [d for d in pads if d.v2]
+        left_ok = any(d.kind == 0x0B and not d.locked for d in v2) or (len(v2) >= 2 and not any(d.locked for d in v2))
+        alt = bool(v2) and not left_ok
+        if alt != self._pad_alt:
+            self._pad_alt = alt
+            log("controllers: Y on the right pod is '-' (no working left pod)" if alt
+                else "controllers: both pods working, Y is Y again")
+        held = set().union(*(d.held for d in pads)) if pads else set()
+        if alt and "y" in held:
+            held = (held - {"y"}) | {"minus"}
+        for name in sorted(held - self.pad_held):
+            self.send({"type": "button", "id": name, "down": True, "src": src})
+        for name in sorted(self.pad_held - held):
+            self.send({"type": "button", "id": name, "down": False, "src": src})
+        self.pad_held = held
 
     # -- data -----------------------------------------------------------------
     def on_data(self, role, vals: dict):

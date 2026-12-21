@@ -271,5 +271,91 @@ class Drag(Base):
 
 
 
+class ClickV2(Base):
+    """A Zwift Click v2: two pods with one name (owner, 20 Dec 2026: "only one connected at a time, so couldnt shift up
+    and down")."""
+
+    def buttons(self):
+        return [(m["id"], m["down"]) for m in self.sent if m.get("type") == "button"]
+
+    async def both(self):
+        await self.bridge.scan(2)
+        found = {d["address"]: d["name"] for m in self.sent if m.get("type") == "scan" for d in m["devices"]}
+        self.assertEqual(found[fake_ble.POD_R], "Zwift Click (right pod)")
+        self.assertEqual(found[fake_ble.POD_L], "Zwift Click (left pod)")
+        await self.bridge.connect("controller", fake_ble.POD_R, found[fake_ble.POD_R])
+        await self.bridge.connect("controller2", fake_ble.POD_L, found[fake_ble.POD_L])
+        await self.until(lambda: self.state("controller") == "connected" and self.state("controller2") == "connected",
+                         8, "both pods")
+        await self.until(lambda: len(self.rig.pod_ready) == 2, 3, "both handshakes")
+        await asyncio.sleep(0.6)
+
+    async def test_both_pods_connect_one_after_the_other_and_stay(self):
+        await self.both()
+        self.assertEqual(self.rig.connecting_max, 1)
+        for addr in (fake_ble.POD_R, fake_ble.POD_L):
+            first = [r["data"] for r in self.ops("pod_write") if r["device"] == addr][:3]
+            self.assertEqual(first, [(b"RideOn" + bytes([2, 3])).hex(), "000800", "000810"])
+        await asyncio.sleep(2.0)
+        self.assertEqual((self.state("controller"), self.state("controller2")), ("connected", "connected"))
+
+    async def test_a_press_that_both_pods_report_is_one_press(self):
+        await self.both()
+        self.rig._event("pod_plus")
+        await asyncio.sleep(1.2)
+        self.rig._event("pod_minus")
+        await asyncio.sleep(1.2)
+        self.rig._event("pod_y")
+        await asyncio.sleep(1.2)
+        self.assertEqual(self.buttons(), [("plus", True), ("plus", False), ("minus", True), ("minus", False),
+                                          ("y", True), ("y", False)])
+
+    async def test_a_sleeping_pod_never_takes_the_other_pods_place(self):
+        self.rig.asleep.add(fake_ble.POD_L)
+        await self.bridge.connect("controller", fake_ble.POD_R, "Zwift Click")
+        await self.bridge.connect("controller2", fake_ble.POD_L, "Zwift Click")
+        await self.until(lambda: self.state("controller") == "connected", 8)
+        await asyncio.sleep(6.0)
+        self.assertEqual(self.bridge.devices["controller2"].address, fake_ble.POD_L)
+        self.assertEqual(self.state("controller"), "connected")
+        self.rig.asleep.discard(fake_ble.POD_L)
+        await self.until(lambda: self.state("controller2") == "connected", 12, "the left pod once it wakes")
+
+    async def test_locked_left_pod_y_shifts_down(self):
+        self.rig.left_locked = True
+        await self.both()
+        self.assertTrue(self.bridge.devices["controller2"].locked)
+        self.assertTrue(any("locked" in str(m.get("msg", "")) for m in self.sent if m.get("type") == "log"))
+        self.assertTrue(self.bridge.devices["controller2"].info().get("locked"))
+        self.rig._event("pod_plus")
+        await asyncio.sleep(1.2)
+        self.rig._event("pod_y")
+        await asyncio.sleep(1.2)
+        self.assertEqual(self.buttons(), [("plus", True), ("plus", False), ("minus", True), ("minus", False)])
+
+    async def test_right_pod_alone_y_shifts_down_and_a_lost_pod_lets_go(self):
+        await self.bridge.scan(2)
+        await self.bridge.connect("controller", fake_ble.POD_R, "Zwift Click (right pod)")
+        await self.until(lambda: self.state("controller") == "connected" and self.rig.pod_ready, 8)
+        await asyncio.sleep(0.6)
+        self.rig.pod_held["y"] = self.rig.now() + 30.0
+        await self.until(lambda: self.buttons() == [("minus", True)], 3, "Y as minus")
+        self.rig.clients[fake_ble.POD_R].drop()
+        await self.until(lambda: self.buttons() == [("minus", True), ("minus", False)], 3, "the button let go")
+
+    async def test_a_scan_without_the_type_byte_still_shakes_hands_as_a_v2(self):
+        saved = fake_ble.MANUFACTURER.pop(fake_ble.POD_R)
+        try:
+            await self.bridge.scan(2)
+            self.assertEqual(self.bridge.zwift_kinds.get(fake_ble.POD_R), -1)
+            await self.bridge.connect("controller", fake_ble.POD_R, "Zwift Click")
+            await self.until(lambda: fake_ble.POD_R in self.rig.pod_ready, 8)
+            await asyncio.sleep(0.5)
+            self.assertEqual([r["data"] for r in self.ops("pod_write")][:3],
+                             [(b"RideOn" + bytes([2, 3])).hex(), "000800", "000810"])
+        finally:
+            fake_ble.MANUFACTURER[fake_ble.POD_R] = saved
+
+
 if __name__ == "__main__":
     unittest.main()

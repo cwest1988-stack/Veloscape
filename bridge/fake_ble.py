@@ -53,6 +53,8 @@ QUARQ = "F0:0D:00:00:00:02"
 STRAP = "F0:0D:00:00:00:03"
 OTHER = "F0:0D:00:00:00:04"
 CLICK = "F0:0D:00:00:00:05"     # a pretend Zwift Click (two buttons, + and -)
+POD_R = "F0:0D:00:00:00:06"     # a pretend Zwift Click v2: the right pod (+, A, B, Y, Z) ...
+POD_L = "F0:0D:00:00:00:07"     # ... and the left pod (-, arrows); both advertise as "Zwift Click"
 SHORT = {"rollr": ROLLR, "trainer": ROLLR, "quarq": QUARQ, "pm": QUARQ, "strap": STRAP, "hr": STRAP, "click": CLICK}
 
 # address -> (name, rssi, advertised services, {service: [characteristics]})
@@ -65,9 +67,16 @@ DEVICES = {
     OTHER: ("SRAM 0000000001", -70, [], {vb.uuid16(0x180F): [vb.uuid16(0x2A19)]}),
     CLICK: ("Zwift Click", -58, [vb.ZAP_SERVICES[0]],
             {vb.ZAP_SERVICES[0]: [vb.ZAP_ASYNC, vb.ZAP_SYNC_RX, vb.ZAP_SYNC_TX]}),
+    POD_R: ("Zwift Click", -57, [vb.ZAP_SERVICES[1]],
+            {vb.ZAP_SERVICES[1]: [vb.ZAP_ASYNC, vb.ZAP_SYNC_RX, vb.ZAP_SYNC_TX]}),
+    POD_L: ("Zwift Click", -59, [vb.ZAP_SERVICES[1]],
+            {vb.ZAP_SERVICES[1]: [vb.ZAP_ASYNC, vb.ZAP_SYNC_RX, vb.ZAP_SYNC_TX]}),
 }
 # what each device puts in its advertisement besides its name and services: {company id: payload}
-MANUFACTURER = {CLICK: {vb.ZWIFT_COMPANY: bytes([0x09, 0x00, 0x05])}}
+MANUFACTURER = {CLICK: {vb.ZWIFT_COMPANY: bytes([0x09, 0x00, 0x05])},
+                POD_R: {vb.ZWIFT_COMPANY: bytes([0x0A, 0x00, 0x06])},
+                POD_L: {vb.ZWIFT_COMPANY: bytes([0x0B, 0x00, 0x07])}}
+POD_BITS = {"plus": 0x1000, "y": 0x0040, "minus": 0x0100}     # (docs/zwift_controllers.md 7.3)
 
 RIG: "Rig | None" = None
 
@@ -109,6 +118,11 @@ class Rig:
         self._phase = 0.0
         self.click_ready = False  # the Click has been sent "RideOn"
         self.click_held: dict = {}   # button -> when it is let go (rig time)
+        self.pod_ready: set = set()  # the Click v2 pods that have been sent "RideOn"
+        self.pod_held: dict = {}     # button -> when it is let go
+        self.left_locked = False     # the left pod wants Zwift's unlock: it sends FF 03 and its "-" is dead
+        self.connecting = 0          # connections under way now, and the most there were at once
+        self.connecting_max = 0
         # --drag: a trainer with drag of its own (see _step_drag)
         self.drag = tuple(drag) if drag else None    # (a, b): its resistance with the brake off = a + b v newtons
         self.trainer_kg = trainer_kg                  # the mass its own gradient model uses
@@ -142,6 +156,8 @@ class Rig:
             self.pedalling, self.stopped_at = True, None
         elif what == "stop":
             self.pedalling, self.stopped_at = False, self.now()
+        elif what in ("pod_plus", "pod_minus", "pod_y"):
+            self.pod_held[what[4:]] = self.now() + 0.4
         elif what in ("click_plus", "click_minus"):
             self.click_held[what[6:]] = self.now() + 0.4      # held for 0.4 s
         elif what.startswith("drop_") or what.startswith("wake_"):
@@ -257,6 +273,23 @@ class Rig:
                     c.push(vb.ZAP_ASYNC, b"\x15")
                 if tick % 40 == 1:
                     c.push(vb.ZAP_ASYNC, bytes([0x19, 0x10, 80]))    # battery 80 %
+            # Click v2: a press on the right pod comes from both pods, one on the left pod from it alone
+            self.pod_held = {b: t1 for b, t1 in self.pod_held.items() if t1 > t}
+            for addr in (POD_R, POD_L):
+                c = self.clients.get(addr)
+                if c is None or addr not in self.pod_ready:
+                    continue
+                bits = 0xFFFFFFFF
+                for b in self.pod_held:
+                    if b != "minus" or (addr == POD_L and not self.left_locked):
+                        bits &= ~POD_BITS[b]
+                out = bytearray([0x23, 0x08])
+                while True:
+                    out.append((bits & 0x7F) | (0x80 if bits > 0x7F else 0))
+                    bits >>= 7
+                    if not bits:
+                        break
+                c.push(vb.ZAP_ASYNC, bytes(out))
             if tick % 4 == 0:
                 c = self.clients.get(QUARQ)
                 if c is not None:
@@ -313,12 +346,18 @@ class FakeClient:
         return {c for chars in DEVICES[self.address][3].values() for c in chars}
 
     async def connect(self, **_kw):
-        await asyncio.sleep(0.4)
+        RIG.connecting += 1
+        RIG.connecting_max = max(RIG.connecting_max, RIG.connecting)
+        try:
+            await asyncio.sleep(0.4)
+        finally:
+            RIG.connecting -= 1
         if self.address not in DEVICES or self.address in RIG.asleep:
             await asyncio.sleep(1.5)   # the real library scans for it first, then gives up
             raise RuntimeError(f"Device with address {self.address} was not found.")
         if self.address == CLICK:
             RIG.click_ready = False    # the handshake has to be done again on every connection
+        RIG.pod_ready.discard(self.address)
         if self.address == ROLLR:
             RIG.control = False        # control has to be asked for again on every connection
         RIG.clients[self.address] = self
@@ -352,6 +391,14 @@ class FakeClient:
         if str(char_specifier).lower() == vb.FTMS_CONTROL_POINT and self.address == ROLLR:
             await asyncio.sleep(0.03)
             RIG.control_point(self, bytes(data))
+        if str(char_specifier).lower() == vb.ZAP_SYNC_RX and self.address in (POD_R, POD_L):
+            RIG.note(op="pod_write", device=self.address, data=bytes(data).hex())
+            if bytes(data[:6]) == vb.RIDE_ON:
+                RIG.pod_ready.add(self.address)
+                if self.address == POD_L and RIG.left_locked:
+                    self.push(vb.ZAP_ASYNC, bytes([0xFF, 0x03, 0x00, 0x0A, 0x02, 0x01, 0x02]))
+                else:
+                    self.push(vb.ZAP_SYNC_TX, vb.RIDE_ON + b"\x02\x03")
         if str(char_specifier).lower() == vb.ZAP_SYNC_RX and self.address == CLICK:
             RIG.note(op="zap_write", data=bytes(data).hex())
             if bytes(data[:6]) == vb.RIDE_ON:

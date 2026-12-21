@@ -711,8 +711,9 @@ def build_world(gpx_path: str, out_root: str, *, offline=False, dem_zoom=13, cor
     water = WaterFeatures(osm, src.raw, ex, log=log, route=route)
     raster = LandcoverRasteriser(osm)
     # Roadside plan (plan.py): boundaries, woods and field gates chosen from the terrain, not the map
-    # (only WHERE the towns are comes from OSM buildings: the houses themselves are made up, see
-    # houses.py). Side roads are the map's (junctions.all_arms); farm tracks are made up.
+    # (only WHERE the towns are comes from OSM buildings, or housing land where the map hasn't drawn the
+    # houses: the houses themselves are made up, see houses.py). Side roads are the map's
+    # (junctions.all_arms); farm tracks are made up.
     osm_buildings = osm.buildings if osm.available else []
     plan = RoadsidePlan(route, seed, style, upland_m, osm_buildings, log=log, cover=raster, water=water,
                         regions=plan_regions)

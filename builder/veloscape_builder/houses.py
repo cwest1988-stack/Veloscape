@@ -234,6 +234,13 @@ def _village(plan, i: int) -> bool:
     return bool(sv[i]) if sv is not None else False
 
 
+def _estate(plan, i: int) -> bool:
+    """Sample i is in (or beside) a stretch built-up only by an estate the map hasn't drawn (plan.estate, V-015):
+    part of a town however short, so it gets no village church and its pub goes as a town's."""
+    e = getattr(plan, "estate", None) if plan is not None else None
+    return bool(e[int(i)]) if e is not None else False
+
+
 def _characters(route, plan, seed: int) -> np.ndarray:
     """Dominant house type (index into TYPES) per side and route sample: blocks of 70-180 m."""
     n = route.n
@@ -682,7 +689,8 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
             if not pieces:
                 continue
             length = float(plan.town_len[pieces[0][0]])
-            if length > CHURCH_VILLAGE or sum(b - a for a, b in pieces) * SPACING < LANDMARK_RUN:
+            if (length > CHURCH_VILLAGE or _estate(plan, pieces[0][0])
+                    or sum(b - a for a, b in pieces) * SPACING < LANDMARK_RUN):
                 continue
             var = _pick_variant("church", finish_weights(plan, "church", reg["mid_of"][vid]), rng)
             card = landmark_card("church", var)
@@ -709,7 +717,7 @@ def plan_landmarks(route, plan, seed: int, arms=(), boxes=(), bridges=(), water=
             if not pieces:
                 continue
             length = float(plan.town_len[pieces[0][0]])
-            village = length <= CHURCH_VILLAGE
+            village = length <= CHURCH_VILLAGE and not _estate(plan, pieces[0][0])
             if village and sum(b - a for a, b in pieces) * SPACING < LANDMARK_RUN:
                 continue
             var = _pick_variant("pub", finish_weights(plan, "pub", reg["mid_of"][vid]), rng)
@@ -798,7 +806,7 @@ def _street_landmarks(street, splan, seed: int):
         if not len(near):
             return sites
         vid = int(reg["run_of"][near[np.argmin(np.abs(near - i))]])
-    village = float(root.town_len[i]) <= CHURCH_VILLAGE
+    village = float(root.town_len[i]) <= CHURCH_VILLAGE and not _estate(root, i)
     mid = int(reg.get("mid_of", {}).get(vid, i))     # the village's middle on the route (finish_weights)
     rng = np.random.default_rng([seed & 0xFFFFFFFF, 0x5713])
     env = dict(reg.get("env") or {})

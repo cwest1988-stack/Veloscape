@@ -85,6 +85,22 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   holme-moss ~0.9 km over 1.5 m up). Leave those out until "River levels far above the ground" is fixed.
 - **A crash on quitting after a screenshot (found in V-014).** One of ten `--screenshot` runs (climb-trough-of-bowland,
   `--start-km=3.40 --camera=chase`) saved its picture and then exited with a segmentation fault (exit 139).
+- **Grounds inside estates (found in V-015).** School, hospital and church grounds mapped inside a housing
+  polygon get houses (Bishop Auckland test loop, km 1.23). `landcover.classify()` drops those polygons, so it
+  needs a "not housing" land class.
+- **Estates that back onto the road (found in V-015).** Drawn or undrawn, they get lawns and railings, not
+  rear fences or garden walls: Chris's Sunderland loop km 5.4-6.9, and its trunk dual carriageway, km 7-8.
+- **Houses beside town cycle paths (found in V-015).** The housing rule is off on paths, so C2C s10 still has
+  no houses; Roker marina's houses beside the path are lost. A frontage test for paths could bring them back.
+- **Short gaps on both sides (found in V-015).** A park, school or short trunk roundabout under 200 m with no
+  housing on either side gets houses on both sides, as drawn towns already do. A fix needs a "town park both
+  sides" state that stays one place, with no speed signs, no fringe houses and no new village.
+- **Smaller V-015 gaps.** Primary-class dual carriageways still take the housing rule (the route has no dual
+  carriageway flag). Real estates under 250 m are dropped (St Peter's Wharf, 150 m). Caravan sites mapped
+  only as `tourism=caravan_site` polygons, or as housing land without a caravan tag, still count as housing.
+  Side streets judge road class by their first way only. `regions` counts the sea in its town-land share, so
+  a seafront estate can be dealt a village palette. `junctions._STREETS["housing"]` keeps the plan alive at
+  module level. `builder/veloscape_builder/ceiling.py` has mixed line endings at HEAD.
 
 ## Now
 
@@ -159,26 +175,8 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   passed its section 11 checks and is committed separately as V-012, and Chris has chosen the looks it asks
   him about.
 
-### V-013 No buildings in water
-- **Owner:** Claude, on branch `water/banks` (worktree `.worktrees/water`).
-- **Evidence:** on the Sogocycle route a bungalow stands in the Bridgewater Canal at km 4.61 (left going
-  out, 45 m before the canal bridge), and a second bungalow's garden covers it at km 4.51. Chris, 19 Dec:
-  "i saw a house in the canal on my so route". The builder's house checks look only at the land-cover grid,
-  which holds water areas but not canals or rivers mapped as lines; the village-edge check tests one pixel
-  (`scatter.py` `_fringe_houses`). The game then swaps in voxel plots that reach up to 7 m further forward.
-  About 20 worlds have a building or garden over water: a bungalow over a river on Holme Moss (km 14.88), a
-  barn in the sea on the Coast to Coast (s10 km 3.07). The game's farmyard water test reads each river
-  point's level as its z (`furniture.gd` `_load_water_zones`), so it never sees a river.
-- **Done when:** a scan of every world finds no house, barn, yard or shed whose drawn footprint (voxel plot
-  or kit) overlaps water as the game draws it, and no crag, rock, bush or hedge standing in it; new builds
-  place none there; the game, builder and existing tests pass.
-- **Status, 19 Dec:** finished on branch `water/banks`; it goes to main with V-014. All 31 worlds: buildings in or
-  by drawn water 120 → 0, other items in it 7,166 → 0, churches by water 4 → 0; fresh Weardale and Rookhope builds
-  place none. Left as they are: the drive gate and post box of a dropped village-edge house (on dry ground), and
-  ten mapped outlines in the demo worlds that only reach a stream's bank strip are dropped with it.
-
 ### V-014 Square, lined river and canal banks
-- **Owner:** Claude, on branch `water/banks` (worktree `.worktrees/water`).
+- **Owner:** Claude. Merged to main on 21 Dec (951fb245, 2337ea9c), with V-013.
 - **Evidence:** nothing draws a bank. Rivers and canals are a soft V carved into the grass (`water.py`,
   the channel carve), rock-textured where steep, with crags down the sides. The Bridgewater Canal on the
   Sogocycle route sits 4-5 m below the fields for 1.9 km, because canal levels use the river rule (lowest
@@ -346,10 +344,52 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   - Not a fault: the 109 texels of walled envelope the carve lowers on Sogocycle are a walled stream crossing's
     (by (-604, -1428), its ends cut, the stream going on natural), not the canal's; the canal is unchanged.
   Still to do: Chris to ride it; the frame rate with the new planting was not measured.
-- **Status, 21 Dec (committed):** the natural banks, bank planting and stream channels are committed on branch
-  `water/banks`, on top of the canal (951fb245). A final check reran every test, the Sogocycle ride and an offline
-  Rookhope Lane build. V-013 and V-014 move to Done when the branch is merged into main; main has moved on since
-  (V-015, V-016), so the merge comes first.
+- **Status, 21 Dec (merged):** the natural banks, bank planting and stream channels are committed (2337ea9c) on top
+  of the canal (951fb245) and merged to main with V-013. A final check reran every test, the Sogocycle ride and an
+  offline Rookhope Lane build. Waiting for Chris to ride it; then it moves to Done.
+
+### V-015 Houses on housing estates the map hasn't drawn
+- **Owner:** Claude. Merged to main on 20 Dec (e59382c2).
+- **Evidence:** Chris, 19 Dec, after riding a GPX loop through Sunderland's southern suburbs on another PC:
+  "hardly any houses where rendered, why?". A stretch of road gets houses only where OpenStreetMap has at least
+  about 6 building outlines within 50 m (`plan.py` `_town_mask`; side streets use the same test in
+  `junctions.py` `_built_up`). Mapped housing land without outlines becomes lawns and railings. Round his loop
+  the estates' streets are mapped but almost no houses: about 0.2-1 km of the 9.1 km counts as built-up
+  against about 7 km of housing beside the road. The Coast to Coast's Sunderland section (s10) has no houses at
+  all for the same reason. Where outlines are drawn (Lymm, Matlock, Whitehaven) towns get 60-250 houses per km.
+- **Done when:** the builder treats roads beside mapped housing land as built-up where outlines are missing,
+  for the route and its side streets; routes with well-mapped towns and open country build as before; the
+  builder tests pass; and Chris has rebuilt and ridden his loop. (Settlement sizing needs no change: an undrawn
+  estate inland is already a town by its share of town land, `regions.URBAN_CTX_SHARE`. A seafront one can
+  size as a village there, because that share counts the sea; only its palette differs. The C2C's s10 keeps
+  no houses: it rides a cycle path, which is left to the outline rule.)
+- **Status 20 Dec:** on main and pushed; not yet ridden. Builder tests pass (54). Weardale
+  and Rookhope build identically to before; Morpeth and Hexham plan identically. Undrawn estates near Bishop
+  Auckland go from 0 to 7.2 km built-up and 3,800 houses. On the street map, Chris's loop goes from 0.2 to
+  4.5 km built-up of 9.1 km. Waiting for Chris to rebuild and ride it on the PC that has the Tyne and Wear map.
+  Drawn villages that an estate joins into one town lose their village churches (Durham, Consett), by design.
+
+### V-016 Zwift Click v2: both pods, and the gradient felt on time
+- **Owner:** Claude. On branch `devices/clicks-gradient`, not merged.
+- **Evidence:** Chris, 20 Dec: "can you look into the zwift clicks, only one connected at a time, so couldnt shift up
+  and down. also the gradient feel kicks in too late. theres a lag between seeing 8% and feeling it". No bridge log
+  from that ride is on this PC, so the Click's fault is not confirmed; the code had these faults:
+  - both pods started connecting at the same moment; two pods found without their type byte share the name
+    "Zwift Click", and a sleeping one was then looked for by name and given the other pod's address;
+  - a pod found without its type byte got the Click v1 handshake;
+  - a press on the right pod comes from both pods and was passed on twice;
+  - the left pod's "-" is dead unless Zwift's own app unlocked the pod that day, and nothing said so.
+  The trainer was told the gradient 4 m ahead, eased at 1% a second: an 8% ramp was complete several seconds late.
+- **Done when:** both pods connect and stay; + and - shift once per press; with the left pod locked or absent Y on
+  the right pod shifts down and the Devices page says why; the trainer's resistance arrives as the rider reaches
+  the climb; the bridge tests pass; and Chris has ridden it with the Clicks.
+- **Status 20 Dec:** built. Bridge: controllers connect one at a time, are never moved by name, the states of
+  the pods are merged, an `FF 03` frame marks a pod locked, Y stands in for "-" without a working left pod. Game:
+  the trainer gets the mean gradient of the road 1 to 4 s ahead at the rider's speed (`main.gd` `_grade_ahead`,
+  `--trainer-lead=N`), eased at up to 3% a second. Bridge tests pass (48, six new with two pretend pods); a test
+  ride starts. Not tried on real Clicks or a real trainer: the 2.5 s lead is an estimate. A lone right pod may
+  still drop after about a minute idle (docs/zwift_controllers.md 9.3). The installed build has the old bridge
+  until a new install build is made.
 
 ## Next
 
@@ -417,3 +457,5 @@ These need Chris's choices before they become items. One line each is enough.
 - 19 Dec 2026 — A fresh checkout of main crashed when a ride started (graphics device reset, 5 of 6 test
   rides at `38315ab8`). Gone once the main folder's uncommitted work was committed (`6495360a`): 4 of 4
   test rides with V-011 merged on top.
+- 21 Dec 2026 — V-013 No buildings in water (`5896601a`, merged to main with V-014). All 31 worlds: buildings in or
+  by drawn water 120 → 0, other items in it 7,166 → 0; fresh Weardale and Rookhope builds place none.

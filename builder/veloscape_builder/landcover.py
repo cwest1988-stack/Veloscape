@@ -10,6 +10,10 @@ from .osm import (FARMLAND, FOREST_BROAD, FOREST_CONIFER, FOREST_MIXED, GRASS, H
                   SCRUB, URBAN, WATER, WETLAND)
 
 UNSET = 255
+LAND_HOUSING = 1        # LandcoverRasteriser.housing_codes: housing land (osm.is_housing) ...
+LAND_WATER = 2          # ... the sea, a river or a lake (WATER) ...
+LAND_TOWN = 3           # ... other town land (URBAN: industry, shops, railway yards); 0 any other land (and
+                        # residential land that is no housing: rural, caravan sites, holiday parks)
 
 
 class LandcoverRasteriser:
@@ -24,7 +28,24 @@ class LandcoverRasteriser:
 
     def rasterise(self, x0, z0, res, nx, nz) -> np.ndarray:
         """Class raster with pixel (r, c) centred at (x0 + c*res, z0 + r*res). Unmapped pixels = UNSET."""
-        img = Image.new("L", (nx, nz), UNSET)
+        return self._draw(x0, z0, res, nx, nz, UNSET, lambda a: int(a.cls))
+
+    def housing_codes(self, x0, z0, res, nx, nz) -> np.ndarray:
+        """Per pixel of the same grid: LAND_HOUSING (osm.is_housing), LAND_WATER (the class raster's WATER, the sea
+        included), LAND_TOWN (the rest of URBAN but residential land) or 0 (backlog V-015: plan.housing_gate measures
+        an estate's share of the land, not of the sea beside it). Residential land that is no housing (rural, a
+        caravan site or holiday park) is 0, not town land: a caravan park beside a village doesn't make it a town's
+        estate (plan.estate_in_town). The areas are drawn in the same order as the class raster's, so a park or a
+        wood mapped over an estate's polygon is not housing."""
+        from .osm import is_housing
+        return self._draw(x0, z0, res, nx, nz, 0,
+                          lambda a: LAND_HOUSING if is_housing(a) else LAND_WATER if a.cls == WATER
+                          else LAND_TOWN if a.cls == URBAN and (getattr(a, "tags", None) or {}).get("landuse")
+                          != "residential" else 0)
+
+    def _draw(self, x0, z0, res, nx, nz, background, value) -> np.ndarray:
+        """Every area hitting the grid filled with value(area), largest first, over `background`."""
+        img = Image.new("L", (nx, nz), background)
         if not len(self.areas):
             return np.asarray(img).copy()
         x1, z1 = x0 + nx * res, z0 + nz * res
@@ -39,7 +60,7 @@ class LandcoverRasteriser:
             if not a.inner:
                 for ring in a.outer:
                     if len(ring) >= 3:
-                        draw.polygon(px(ring), fill=int(a.cls))
+                        draw.polygon(px(ring), fill=value(a))
             else:
                 mask = Image.new("L", (nx, nz), 0)
                 md = ImageDraw.Draw(mask)
@@ -49,7 +70,7 @@ class LandcoverRasteriser:
                 for ring in a.inner:
                     if len(ring) >= 3:
                         md.polygon(px(ring), fill=0)
-                img.paste(int(a.cls), mask=mask)
+                img.paste(value(a), mask=mask)
         return np.asarray(img).copy()
 
 
