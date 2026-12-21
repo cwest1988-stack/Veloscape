@@ -334,6 +334,44 @@ MEADOW_PAL = [hsv(80, 0.60, 0.20), hsv(75, 0.54, 0.30), hsv(71, 0.50, 0.39), hsv
               hsv(62, 0.44, 0.55), hsv(55, 0.24, 0.70), hsv(46, 0.44, 0.58)]
 
 
+# (V-017) Moor ground in the moor carpet's colours (hd_grass.gd _pick_moor; grass_atlas cells heather_*, moss_*,
+# heather_rust_0, rush_0, scrag_*). Owner, 21 Dec 2026: the carpet faded out onto a flat ochre heath (cut from a photo,
+# mean (125, 93, 25)) that showed as a line wherever the carpet ended. Drifts of dark heather and olive moss, rusty
+# heather between them, pale moor grass and the odd grey stone; about the carpet's mean on screen.
+HEATH_PAL = {"moss_deep": (44, 60, 31), "moss": (54, 72, 36), "moss_light": (66, 84, 41),
+             "heather_deep": (60, 52, 47), "heather": (70, 60, 54), "heather_light": (82, 68, 61),
+             "rust": (100, 66, 41), "rust_light": (116, 78, 46), "straw": (104, 100, 58), "stone": (92, 96, 88)}
+
+
+def heath_tile(n, rng, patch_px=None):
+    """Heather moor as pixel art: broad drifts (about 1 m) of heather and of moss, rust heather where a second
+    noise is high, each class shaded light / deep in groups of 1-3 texels, then pale grass tips and stone flecks."""
+    pp = patch_px or n / 9.0
+    fine = rng.random((n, n))
+    # ragged drift edges from a second, finer noise (not texel grain: single texels of purple in green ran into moire
+    # rings once a texel was smaller than a screen pixel)
+    p = rank01(smooth_noise(n, pp, rng) + 0.35 * smooth_noise(n, pp / 3.0, rng))   # heather .. moss
+    q = rank01(smooth_noise(n, pp * 0.8, rng) + 0.3 * smooth_noise(n, pp / 3.0, rng))   # rust
+    cls = np.where(p > 0.58, 1, 0)                     # 0 moss, 1 heather, 2 rust
+    cls[(q > 0.84) & (p > 0.25)] = 2
+    names = [["moss_deep", "moss", "moss_light"], ["heather_deep", "heather", "heather_light"],
+             ["rust", "rust", "rust_light"]]
+    keys = list(HEATH_PAL)
+    idx = np.zeros((n, n), int)
+    for c in range(3):
+        m = cls == c
+        dk = pick_sparse(np.where(m, fine, -1.0), 0.14 * m.mean(), 3) & m
+        lt = pick_sparse(np.where(m, 1.0 - fine, -1.0), 0.10 * m.mean(), 2, forbid=dk) & m
+        idx[m] = keys.index(names[c][1])
+        idx[dk] = keys.index(names[c][0])
+        idx[lt] = keys.index(names[c][2])
+    tips = pick_sparse(rng.random((n, n)) + (1.0 - p) * 0.3, 0.035, 2)
+    idx[tips] = keys.index("straw")
+    st = pick_sparse(rng.random((n, n)), 0.008, 2, forbid=tips)
+    idx[st] = keys.index("stone")
+    return to_img(idx, [HEATH_PAL[k] for k in keys])
+
+
 def authored(name, n, rng):
     """The authored near tile of a ground layer / the tarmac, or None (= cut from the photo as before)."""
     if PHOTO_GROUND:
@@ -344,6 +382,8 @@ def authored(name, n, rng):
         return turf_tile(n, GRASS_PAL, rng)
     if name == "meadow":
         return turf_tile(n, MEADOW_PAL, rng, fleck=0.035, clump=0.04, tips=0.1, seeds=0.04, patch_px=8.0)
+    if name == "heath":
+        return heath_tile(n, rng)
     return None
 
 
@@ -367,6 +407,9 @@ def far_tile(name, near, size_m, rng):
                                                         kmeans=4, dither=Image.Dither.NONE).convert("RGB")
     a = np.asarray(art).astype(np.float64)
     a *= nm / np.maximum(a.reshape(-1, 3).mean(0), 1.0)
+    if name == "heath":
+        # (V-017) the purple / green drifts at full contrast ran into moire rings in the middle distance
+        a = nm + (a - nm) * 0.45
     return Image.fromarray(np.clip(np.round(a), 0, 255).astype(np.uint8))
 
 

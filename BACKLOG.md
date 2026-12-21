@@ -102,6 +102,11 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   a seafront estate can be dealt a village palette. `junctions._STREETS["housing"]` keeps the plan alive at
   module level. `builder/veloscape_builder/ceiling.py` has mixed line endings at HEAD.
 
+- **Moire rings on the ground in the middle distance (found in V-017).** From the drone, 20-80 m out, the terrain's
+  pixel-art ground shows faint concentric rings (climb-snake-pass km 20.78, old ochre heath and new heath alike): the
+  shader reads the tile at full detail (textureLod 0, terrain.gdshader) after snapping to the texel grid, so texel
+  detail smaller than a screen pixel aliases. Fade to the mipmapped colour sooner where a texel is under a pixel.
+
 ## Now
 
 ### V-001 Script error on every start (Go Ride minimap)
@@ -390,6 +395,26 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   ride starts. Not tried on real Clicks or a real trainer: the 2.5 s lead is an estimate. A lone right pod may
   still drop after about a minute idle (docs/zwift_controllers.md 9.3). The installed build has the old bridge
   until a new install build is made.
+
+### V-017 Feather the edge of the moorland heather
+- **Owner:** Claude. Merged to main on 21 Dec (branch `moor/heather-edge`); Chris approved the look from screenshots.
+- **Evidence:** Chris, 21 Dec, from a screenshot of climb-snake-pass km 20.8: "feather the edge of the heather, i notice
+  on one image there is just a clear line of heather stopping on a hill side ... a gradual fade away, not a clear
+  line". The moor carpet (hd_grass.gd `_pick_moor`, ZONE_UPLAND) ran at full density to FIELD_END (18 m past the
+  tarmac) on both sides and stopped there, a straight line across the hillside.
+- **Done when:** the carpet thins out over several metres with an edge that wanders along the road and leaves
+  clumps past it; nothing else changes; the game runs with no new errors.
+- **Status, 21 Dec:** built, uncommitted. `moor_keep` thins the carpet out from 8-26 m to nothing by 32 m: the fade's
+  middle wanders 14-26 m out along the road, each side its own, and clumps stand past it; cards grow lower towards the
+  edge. The chunks' visibility margin grows to CARD_REACH (38 m) to match. Snake-pass km 20.78: the first chunk's
+  cards fall 5791 -> 5316 (near) and 2930 -> 2640 (far). Other zones are unchanged.
+- **Status, 21 Dec (moor ground):** Chris asked why the heather does not cover the whole field (the carpet is drawn
+  only near the road; beyond it the moor is the terrain's heath layer, a flat ochre cut from a photo, mean
+  (125, 93, 25)) and chose to repaint it. `tools/make_pixel_art.py` now draws the heath tile itself (`heath_tile`):
+  drifts of olive moss and dark heather, rust heather, pale grass tips and grey stone, in the carpet's colours, at
+  lower contrast than the old tile (moire, Inbox). New heath_albedo / _far / _normal (flat) in textures_px and
+  textures_px32 (only those files: made with --dest into scratch and copied). Snake-pass km 20.78 on screen: ground
+  beyond the carpet (162, 110, 35) -> (87, 85, 63), the carpet (87, 84, 55).
 
 ## Next
 

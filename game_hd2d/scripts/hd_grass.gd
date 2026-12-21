@@ -45,6 +45,8 @@ const VERGE_END := 2.1       # m beyond the tarmac edge
 const FOOT_END := 4.4
 const WALL_END := 3.4       # m: low growth only between VERGE_END and this (walls stand 2.2-3.0 m out)
 const FIELD_END := 18.0
+const MOOR_END := 34.0         # (V-017) m: the moor carpet's furthest card (it thins out before that, moor_keep)
+const CARD_REACH := 22.0 + MOOR_END - FIELD_END   # m: how far a chunk's cards can lie from its centre
 const CROP_MAX_END := 64.0     # m: max distance a rural crop field extends to the next boundary wall/hedge/fence
 const CROP_FALLBACK_END := 44.0
 const BGRID_CELL := 3.5        # m: spatial hash cell for tile boundary pieces
@@ -237,12 +239,12 @@ func _new_pair() -> Array:
 			mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		else:
 			# the swap is made card by card in the shader (hd_grass.gdshader `far_set`); the nodes only stop drawing
-			# where none of their cards can be in the band (a chunk's cards lie up to ~22 m from its centre)
+			# where none of their cards can be in the band (a chunk's cards lie up to CARD_REACH m from its centre)
 			mmi.set_instance_shader_parameter("far_set", float(k))
 			if k == 0:
-				mmi.visibility_range_end = NEAR + SWAP_BAND + 22.0
+				mmi.visibility_range_end = NEAR + SWAP_BAND + CARD_REACH
 			else:
-				mmi.visibility_range_begin = maxf(NEAR - SWAP_BAND - 22.0, 0.0)
+				mmi.visibility_range_begin = maxf(NEAR - SWAP_BAND - CARD_REACH, 0.0)
 				mmi.visibility_range_end = FAR
 				mmi.visibility_range_end_margin = 8.0
 				mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
@@ -454,6 +456,22 @@ func _pick_moor(rng: RandomNumberGenerator, e: float, d: float) -> String:
 		if r < 0.86:
 			return "heather_%d" % rng.randi_range(0, 2)
 		return "heather_rust_0" if r < 0.94 else ("turf_%d" % rng.randi_range(0, 3))
+
+
+## (V-017) 0 .. 1: the share of the moor carpet that stands e m beyond the tarmac at road distance d on side sd. Owner,
+## 21 Dec 2026: "feather the edge of the heather ... a gradual fade away, not a clear line" (it stopped dead at FIELD_END
+## all along the road, a straight line across the hillside). The fade's middle wanders 14-26 m out along the road (two
+## slow waves, each side its own), it is 6-12 m wide, and clumps a few metres across stand past it while gaps open
+## before it. 1 inside the fade's start (never nearer than 8 m), 0 by MOOR_END - 2 m.
+static func moor_keep(d: float, sd: float, e: float) -> float:
+	var mid := 20.0 + 6.0 * sin(d * 0.031 + sd * 2.3) * sin(d * 0.0087 + 1.3 + sd)
+	var half := 4.5 + 1.5 * sin(d * 0.053 + sd * 0.7)
+	var t := clampf((e - (mid - half)) / (2.0 * half), 0.0, 1.0)
+	if t <= 0.0:
+		return 1.0
+	var keep := 1.0 - t * t * (3.0 - 2.0 * t)
+	var clump := 0.5 + 0.5 * sin(d * 0.37 + e * 0.61 + sd) * sin(d * 0.19 - e * 0.83 + 2.0)
+	return clampf(keep * (0.55 + 0.9 * clump), 0.0, 1.0)
 
 
 ## Deterministic rural field variant per ~180 m parcel on each side of the road:
@@ -875,6 +893,8 @@ func _station(d: float) -> void:
 				e_hi = BLUEBELL_END          # (beyond WOOD_END: bluebells / wild garlic only, _wild_floor)
 		elif zone == WorldData.ZONE_RURAL and not pav and crop < 4:
 			e_hi = crop_boundary_dist(world, base, right * sd, hw)
+		elif moor:
+			e_hi = MOOR_END                  # (V-017) thinned out to nothing by moor_keep
 		e_hi = minf(e_hi, HdIndustry.grass_end(world, d, sd))   # an industrial yard's fence (hd_industry.gd)
 		if e_hi <= e_lo:
 			continue
@@ -916,6 +936,11 @@ func _station(d: float) -> void:
 			for q in n:
 				var e := clampf(e2 + rng.randf_range(-0.4, 0.4) * row_step, e_lo, e_hi)
 				var along := (float(q) + rng.randf()) / maxf(per_m, 0.01)
+				var mk := 1.0
+				if moor and not kerb and e > FOOT_END:
+					mk = moor_keep(d + along, sd, e)
+					if rng.randf() >= mk:
+						continue
 				var nm := ""
 				if kerb:
 					nm = ("lawn_daisy_%d" % rng.randi_range(0, 1)) if rng.randf() < 0.12 else ("lawn_%d" % rng.randi_range(0, 3))   # mown
@@ -1048,7 +1073,7 @@ func _station(d: float) -> void:
 				if kerb:
 					sy = rng.randf_range(0.85, 1.15)           # mown town verge (lawn cells are 15 cm)
 				elif moor:
-					sy = rng.randf_range(0.72, 1.05)
+					sy = rng.randf_range(0.72, 1.05) * lerpf(0.7, 1.0, mk)   # (V-017) lower towards the carpet's edge
 				elif forest and e > VERGE_END:
 					sy = rng.randf_range(0.8, 1.1)
 				elif is_sunf:
