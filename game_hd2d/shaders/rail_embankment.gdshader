@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 // Railway embankments (rail_bridges.gd): the terrain's own grass texture projected three ways in world
 // space (the sides are steep), rougher and drier in patches like an unmown railway bank; takes part in
 // the holo reveal like the terrain.
@@ -38,7 +39,8 @@ void fragment() {
 	float small = texture(noise_tex, wo_f(v_world.xz, 0.17) + v_world.y * 0.1).r;
 	col = mix(col, col * vec3(1.15, 1.0, 0.55), smoothstep(0.55, 0.75, big) * dry);   // dry tussocks
 	col *= 0.85 + 0.3 * small;
-	ALBEDO = col;
+	vec2 plane = n.y >= max(n.x, n.z) ? v_world.xz : (n.x > n.z ? v_world.zy : v_world.xy);
+	ALBEDO = px_quant(col, px_cell(plane), px_k(plane));
 	ROUGHNESS = 0.96;
 	SPECULAR = 0.2;
 	EMISSION = reveal_color.rgb * rv_m.y * 1.3;

@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 #include "res://shaders/winter_snow.gdshaderinc"
 // The seasonal vegetation kit (tools/blender/vegetation_kit.py; owner, 15 Nov 2026: "change in
 // seasons mode"). One atlas (assets/textures/vegetation_atlas.png) for every model; UV2.x says what a
@@ -61,8 +62,11 @@ void fragment() {
 	}
 	float r = v_rnd;
 	float s = mod(season + (v_inst - 0.5) * 0.14 + 4.0, 4.0);
-	vec2 uv = UV;
-	vec4 tex = texture(atlas, uv);
+	vec2 p = UV * 512.0;
+	vec2 dx = dFdx(p);
+	vec2 dy = dFdy(p);
+	vec2 uv = pixel_ppm > 0.0 ? px_aa_point(p, dx, dy) / 512.0 : UV;
+	vec4 tex = textureGrad(atlas, uv, dx / 512.0, dy / 512.0);
 	vec3 col = tex.rgb;
 	float thr = 0.5;
 	float rough = 0.85;
@@ -99,7 +103,7 @@ void fragment() {
 			thr = 0.72;
 		} else if (!leaves) {
 			// bare tree: the same card shows twigs
-			tex = texture(atlas, uv + vec2(0.5, 0.0));
+			tex = textureGrad(atlas, uv + vec2(0.5, 0.0), dx / 512.0, dy / 512.0);
 			col = tex.rgb;
 			// only some cards carry twigs (every card's crossed planes read as starbursts)
 			thr = r < 0.45 ? 0.5 : 1.1;
@@ -164,7 +168,7 @@ void fragment() {
 		float hgt = whole_instance ? clamp(v_ly / 1.8, 0.0, 1.0) : clamp(v_ly, 0.0, 1.0);
 		col *= 0.55 * (0.45 + 0.55 * hgt);
 	}
-	ALBEDO = col;
+	ALBEDO = px_quant(col, floor(p), 1.0 - px_aa_fade(dx, dy));
 	// Leaf cards have their normals bent up and out of the crown, so the sky's Fresnel reflection hit
 	// them at grazing angles and washed hedges out to pastel: leaves are almost unreflective.
 	ROUGHNESS = leafy ? 1.0 : rough;

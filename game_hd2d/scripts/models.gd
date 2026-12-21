@@ -138,10 +138,20 @@ const MAX_TEX := 1024   # model textures are scaled down to this (Meshy exports 
 const MODEL_EXTS := ["glb", "gltf", "fbx"]
 const SCAN_SHADER := preload("res://shaders/scan.gdshader")
 
+var _scenery := {}
+var _scenery_dir := ""
 var variants := {}   # slot -> Array[{name, near: ArrayMesh, far: ArrayMesh}]
 
 func load_all(models_dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(Settings.cache_dir())
+	_scenery_dir = models_dir.get_base_dir().path_join("models_hd2d/scenery")
+	var manifest := _scenery_dir.path_join("maps.json")
+	_scenery.clear()
+	var args_px := OS.get_cmdline_user_args()
+	if FileAccess.file_exists(manifest) and not args_px.has("--original-scenery") and not args_px.has("--ppm=0"):
+		var maps = JSON.parse_string(FileAccess.get_file_as_string(manifest))
+		if maps is Dictionary:
+			_scenery = maps
 	var slots := SLOTS.duplicate()
 	for hs in HOUSE_SLOTS:
 		slots[hs] = HOUSE_CFG
@@ -159,7 +169,7 @@ func load_all(models_dir: String) -> void:
 				if FileAccess.file_exists(hd):
 					f = hd
 					hd_count += 1
-			var v := _load_model(f, slots[slot])
+			var v := _load_model(f, slots[slot], slot)
 			if not v.is_empty():
 				v["folder"] = f.get_base_dir().get_file()
 				v["path"] = f
@@ -843,7 +853,7 @@ static func _find_files(dir: String) -> Array:
 	out.sort()
 	return out
 
-func _load_model(path: String, cfg: Dictionary) -> Dictionary:
+func _load_model(path: String, cfg: Dictionary, slot: String) -> Dictionary:
 	var stamp := FileAccess.get_modified_time(path)
 	var far_file := path.get_base_dir().path_join("lod/far.glb")   # a ready-made distant version
 	if FileAccess.file_exists(far_file):
@@ -855,6 +865,10 @@ func _load_model(path: String, cfg: Dictionary) -> Dictionary:
 		# (the lite build: portable keys, so a cache made on the PC matches on the device; Settings.file_stamp)
 		key = ("%s|%s|%s|%d" % [Settings.file_stamp(path), Settings.file_stamp(far_file) if far_file != "" else "",
 			str(cfg), CACHE_VERSION]).md5_text()
+	# The filenames are content hashes. Rebuild only models whose paint changed.
+	var paint: Array = _scenery.get(slot + "/" + path.get_file().get_basename(), [])
+	if not paint.is_empty():
+		key = (key + JSON.stringify(paint)).md5_text()
 	var near_p := Settings.cache_dir().path_join("%s_near.res" % key)
 	var far_p := Settings.cache_dir().path_join("%s_far.res" % key)
 	if ResourceLoader.exists(near_p) and ResourceLoader.exists(far_p):
@@ -889,6 +903,8 @@ func _load_model(path: String, cfg: Dictionary) -> Dictionary:
 	merged = _normalise(merged, cfg["fit"])
 	_convert_materials(merged, not (cfg["fit"] in ["box", "none"]), bool(cfg.get("foliage", false)),
 		mini(int(cfg.get("tex", MAX_TEX)), 512 if Settings.lite else 1 << 20))
+	# Apply before simplification so both LODs share the same cutouts and colours.
+	var painted := _paint_scenery(merged, paint)
 	# Props, walls, hedges and fences are seen close up and have thin parts: keep at least 45% of
 	# their triangles near the camera (the first simplification level, which still looks right).
 	var keep := 0.45 if cfg["fit"] in ["prop", "box", "unit", "frame"] else 0.0
@@ -915,10 +931,33 @@ func _load_model(path: String, cfg: Dictionary) -> Dictionary:
 				far_m.surface_set_material(i, merged.surface_get_material(mini(i, merged.get_surface_count() - 1)))
 	if far_m == null:
 		far_m = _simplify(merged, int(cfg["far"]))
-	ResourceSaver.save(near_m, near_p, ResourceSaver.FLAG_COMPRESS)
-	ResourceSaver.save(far_m, far_p, ResourceSaver.FLAG_COMPRESS)
+	if painted:
+		ResourceSaver.save(near_m, near_p, ResourceSaver.FLAG_COMPRESS)
+		ResourceSaver.save(far_m, far_p, ResourceSaver.FLAG_COMPRESS)
 	return {"name": path.get_file(), "near": near_m, "far": far_m, "near_tris": _tris(near_m), "far_tris": _tris(far_m),
 		"cache_near": near_p, "cache_far": far_p}
+
+## Surface order comes from tools/export_scenery.gd. Fall back to the original
+## materials on incomplete installs and retry next time instead of caching a partial set.
+func _paint_scenery(mesh: ArrayMesh, maps: Array) -> bool:
+	if maps.is_empty():
+		return true
+	if maps.size() != mesh.get_surface_count():
+		return false
+	var images := {}
+	for i in maps.size():
+		if maps[i] == "":
+			continue
+		var img := Image.load_from_file(_scenery_dir.path_join(maps[i]))
+		if img == null or img.is_empty() or not mesh.surface_get_material(i) is ShaderMaterial:
+			return false
+		img.generate_mipmaps()
+		images[i] = ImageTexture.create_from_image(img)
+	for i in images:
+		var mat := mesh.surface_get_material(i) as ShaderMaterial
+		mat.set_shader_parameter("albedo_tex", images[i])
+		mat.set_shader_parameter("painted_grid", true)
+	return true
 
 ## The merged mesh of a model file, as stored (no fitting, no materials changed), or null.
 static func _read_mesh(path: String) -> ArrayMesh:

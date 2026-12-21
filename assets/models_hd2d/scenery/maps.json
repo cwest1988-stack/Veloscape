@@ -1,0 +1,200 @@
+{
+  "climb_arch/meshy_climb_arch": [
+    "f011280fb119218f.png"
+  ],
+  "farmstead/farmstead": [
+    "d9a9a783207efb33.png",
+    "b8f059fb20424d08.png",
+    "e9d7ec58a9b81f8d.png",
+    "fae45a844e4aee36.png",
+    "",
+    "",
+    "",
+    ""
+  ],
+  "ground_cover/meshy_nettles": [
+    "e66d5c4679578b75.png"
+  ],
+  "ground_cover/meshy_wild_grass": [
+    "e6259c3563d24972.png"
+  ],
+  "ground_cover/rw_grass_a": [
+    "d4193f958bafb69a.png"
+  ],
+  "ground_cover/rw_grass_b": [
+    "d4193f958bafb69a.png"
+  ],
+  "ground_cover/rw_grass_c": [
+    "d4193f958bafb69a.png"
+  ],
+  "ground_cover/rw_grass_d": [
+    "d4193f958bafb69a.png"
+  ],
+  "ground_cover/rw_grass_e": [
+    "d4193f958bafb69a.png"
+  ],
+  "ground_cover/rw_senacio_a": [
+    "7eba578e142ddde2.png"
+  ],
+  "ground_cover/rw_whiteclover_a": [
+    "c243c9452e64cf27.png"
+  ],
+  "ground_cover/rw_whiteclover_b": [
+    "c243c9452e64cf27.png"
+  ],
+  "house_church/village_church": [
+    "81f7333d03bcf266.png",
+    "87519a692af20984.png",
+    "4324e4a85a393247.png",
+    "e049edac193fffe4.png",
+    "",
+    "",
+    "",
+    "23ad2ede08395d7f.png"
+  ],
+  "house_flats/meshy_flats_dark": [
+    "62808718f50756d4.png"
+  ],
+  "house_flats/meshy_flats_ps2": [
+    "4b432c0a4bdfac0e.png"
+  ],
+  "house_flats/meshy_flats_redbrick": [
+    "9b23c50292af2295.png"
+  ],
+  "house_flats/meshy_flats_russet": [
+    "239cf1b98425aa21.png"
+  ],
+  "house_pub/pub_brick": [
+    "07b2b011a9101329.png",
+    "4351cafe407543bf.png",
+    "49b8ced4227d5554.png",
+    "c7c27e9ed4c27ada.png",
+    "b0578b021e121a25.png",
+    "f5ea41212b3306bd.png",
+    "99b8b2805d70886c.png",
+    "9e6301ade1177b96.png",
+    "8c80b0feadc2bc9b.png",
+    "2cbfa80001095b6c.png",
+    "382739e2c4b820f3.png"
+  ],
+  "house_pub/pub_render": [
+    "ed1c836b00a9b8d3.png",
+    "91e7c39379efe5b3.png",
+    "f41c96bd314922cf.png",
+    "9175c44879e31d86.png",
+    "a563690b69e0ef10.png",
+    "32f6d70ad8edf8da.png",
+    "70f7a09f1ee6a379.png",
+    "18a44adb8be031b2.png",
+    "ec2b357abdedfffa.png",
+    "aaaf681b684f5f63.png",
+    "e5ece28d846a9563.png"
+  ],
+  "house_pub/pub_stone": [
+    "96685ef6e8d347ce.png",
+    "80f4023b2a6faaf6.png",
+    "a8825e29b705a3a0.png",
+    "09ec13eaa64ccf8e.png",
+    "fac19f501efb7136.png",
+    "eeac7b465f014302.png",
+    "e20c4dee2604c936.png",
+    "660a292c5c979885.png",
+    "aa60d871cbdf49a6.png",
+    "f35ebf62f80a5d14.png",
+    "2b28c8b2f86478ff.png"
+  ],
+  "house_shop/mm_minimart_brick": [
+    "cb91eade49832795.png"
+  ],
+  "house_shop/mm_minimart_stone": [
+    "d7a6f0eb3eed6091.png"
+  ],
+  "telegraph_pole/meshy_telegraph_pole": [
+    "5dcd2d35740296f9.png"
+  ],
+  "tree_broad/rt_ash_a": [
+    "7731712b60446912.png",
+    "f172e6c68b6bdebc.png"
+  ],
+  "tree_broad/rt_ash_b": [
+    "7731712b60446912.png",
+    "f172e6c68b6bdebc.png"
+  ],
+  "tree_broad/rt_birch_a": [
+    "d022795e13b5110b.png",
+    "2af645f682ba31e5.png"
+  ],
+  "tree_broad/rt_birch_b": [
+    "d022795e13b5110b.png",
+    "2af645f682ba31e5.png"
+  ],
+  "tree_broad/rt_oak_a": [
+    "84c084e5f95e2e17.png",
+    "737f4ed282868717.png"
+  ],
+  "tree_broad/rt_oak_b": [
+    "84c084e5f95e2e17.png",
+    "737f4ed282868717.png"
+  ],
+  "tree_broad/rt_oak_c": [
+    "84c084e5f95e2e17.png",
+    "737f4ed282868717.png"
+  ],
+  "tree_conifer/rw_douglas_fir_a": [
+    "4f09d0c67cfcc189.png",
+    "ecea5a5d50bf5982.png"
+  ],
+  "tree_conifer/rw_douglas_fir_b": [
+    "4f09d0c67cfcc189.png",
+    "ecea5a5d50bf5982.png"
+  ],
+  "tree_conifer/rw_douglas_fir_c": [
+    "4f09d0c67cfcc189.png",
+    "ecea5a5d50bf5982.png"
+  ],
+  "tree_conifer/rw_picea_abies_a": [
+    "4f09d0c67cfcc189.png",
+    "23c28d1414a98762.png"
+  ],
+  "tree_conifer/rw_picea_abies_b": [
+    "4f09d0c67cfcc189.png",
+    "23c28d1414a98762.png"
+  ],
+  "tree_conifer/rw_picea_abies_c": [
+    "4f09d0c67cfcc189.png",
+    "23c28d1414a98762.png"
+  ],
+  "tree_conifer/rw_scots_pine_a": [
+    "6cec743e7e47e242.png",
+    "f0cdf583cca3d2aa.png",
+    "822793b6d2b944ee.png"
+  ],
+  "tree_conifer/rw_scots_pine_b": [
+    "6cec743e7e47e242.png",
+    "f0cdf583cca3d2aa.png",
+    "822793b6d2b944ee.png"
+  ],
+  "tree_conifer/rw_scots_pine_c": [
+    "6cec743e7e47e242.png",
+    "f0cdf583cca3d2aa.png",
+    "822793b6d2b944ee.png"
+  ],
+  "tree_conifer/rw_scots_pine_d": [
+    "f0cdf583cca3d2aa.png",
+    "822793b6d2b944ee.png"
+  ],
+  "tree_conifer/rw_scots_pine_g": [
+    "6cec743e7e47e242.png",
+    "f0cdf583cca3d2aa.png",
+    "822793b6d2b944ee.png"
+  ],
+  "village_church/village_church": [
+    "aa637bda63912207.png",
+    "e6e48c1b80498173.png",
+    "d22c495e4a485e16.png",
+    "a33488ff0ba1f9bc.png",
+    "",
+    "",
+    ""
+  ]
+}

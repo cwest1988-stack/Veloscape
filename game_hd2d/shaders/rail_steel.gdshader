@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode cull_back, diffuse_burley;
 #include "res://shaders/reveal.gdshaderinc"
+#include "res://shaders/pixel.gdshaderinc"
 // Railway bridge steelwork (rail_bridges.gd): the plate girders' paint, weathered: faded and patchy,
 // flaking to rust in places, rust running down in streaks, rows of rivet heads along the top and
 // bottom of each girder web and up each stiffener line. deck_y / girder_h place the rivet rows.
@@ -65,7 +66,8 @@ void fragment() {
 		col *= 1.0 - 0.35 * ring * seen;
 		NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(t * (cu / 0.012) * head * 0.6, 0.0)).xyz * seen);
 	}
-	ALBEDO = col;
+	vec2 plane = vec2(u + mod(uo, 64.0), yr);
+	ALBEDO = px_quant(col, px_cell(plane), px_k(plane));
 	ROUGHNESS = rough;
 	SPECULAR = 0.35;
 	EMISSION = reveal_color.rgb * rv_m.y * 1.3;
