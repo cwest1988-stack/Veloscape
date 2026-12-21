@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "notes": "Held pending regional farm selection (G2).",
+  "models": {
+    "farm/F8_Stone_Farm_Limestone.glb": {
+      "finish": "stone",
+      "tone": "lime",
+      "farm": "stone"
+    }
+  }
+}

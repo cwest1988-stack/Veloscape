@@ -171,7 +171,10 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   rebuilt route and one retrofitted route.
 
 ### V-012 Regional house models
-- **Owner:** unassigned. Written for ChatGPT / Codex; Chris hands it over.
+- **Owner:** Codex. The voxel checker and M1 farmyard batch are ready for Chris's visual review.
+- **M1 review:** `docs/shots/regional_models/M1/`. Sandstone, gritstone and Teesdale whitewash
+  are installed. Limestone is held for G2. The offline Stanhope preview confirmed farm selection
+  by category and exposed the expected stone mismatch (gritstone farm in a sandstone region).
 - **Evidence:** the stone house models come in sandstone, gritstone and honey Cotswold stone only, plus one
   limestone bungalow. Since V-011 each region asks for its own stone, so the Lakes (slate), Cornwall (granite)
   and others get the nearest stand-in, and Weardale's row houses are gritstone beside sandstone walls.
