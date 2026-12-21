@@ -508,6 +508,10 @@ These need Chris's choices before they become items. One line each is enough.
 
 ## Done
 
+- 21 Dec 2026 — V-022 Oncoming rider perspective (`d7c4ab8d`, Codex). Added higher views, finer
+  approach angles and a road-aligned shadow. Verified both sides at two elevations with
+  `tools/test_oncoming.gd` and a chase-camera pass on Sogocycle.
+
 - 21 Dec 2026 — V-021 Pixel riders for oncoming traffic (`512901c9`, Codex). Both Garage v14 riders on
   the Aeroad and SuperSix through SpriteRider. 16 views and 8 pedal frames per kit. Verified a live
   pass, all four sheets and camera directions with `tools/test_oncoming.gd` and a studio preview.
