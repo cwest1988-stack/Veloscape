@@ -13,6 +13,20 @@ func check():
 	var traffic = load("res://scripts/oncoming.gd").new()
 	root.add_child(traffic)
 	traffic.rng.seed = 57
+	assert(traffic._sheets.size() == 4)
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.current = true
+	for i in 16:
+		camera.position = Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0) * 5.0
+		traffic._new_kit()
+		traffic._animate(false, 0.0, 0.0)
+		assert(traffic._sprite.frame_coords.y == i)
+		assert(traffic._sprite.basis.z.dot(camera.position.normalized()) > 0.999)
+		var phase = traffic._phase
+		traffic._animate(true, 0.0, 0.1)
+		assert(traffic._phase == phase)
+	camera.queue_free()
 	for left in [true, false]:
 		traffic.reset()
 		traffic.tick(world, 110.0, left, 6.0)
