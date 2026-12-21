@@ -146,7 +146,11 @@ def verify(path, style, strict):
                 solid.add((col, row))
                 check(not e.any(), f"material cell ({row}, {col}) has emissive pixels")
             elif e[80, 80].sum() <= 20 and group not in {"shop", "store"}:
-                check(not a[34:].any() and not a[:, 34:].any(), f"sprite cell ({row}, {col}) exceeds sprite bounds")
+                sprite = not a[34:].any() and not a[:, 34:].any()
+                # Legacy paint swatches use flat columns in two bands at the top.
+                band_changes = np.count_nonzero(np.any(a[1:] != a[:-1], axis=(1, 2)))
+                swatch = not e.any() and not a[40:].any() and band_changes <= 2
+                check(sprite or swatch, f"sprite cell ({row}, {col}) exceeds sprite bounds")
         for row in range(8):
             for col in range(8):
                 if (col, row) in used:

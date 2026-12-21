@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "models": {
+    "cottage_row/C6_Stone_Row.glb": {
+      "sha1": "3e83c4f60348a439595b00f515940f53f90650d1",
+      "wall": [
+        [
+          0,
+          2
+        ]
+      ],
+      "roof": [
+        [
+          1,
+          4
+        ]
+      ],
+      "stone_copy": [
+        [
+          2,
+          0
+        ]
+      ],
+      "note": "The front and rear boundary walls share the house masonry at (0,2). Roof at (1,4). Replace brick chimney stacks at (2,0). Keep clay pots, windows, paths and garden materials.",
+      "checked": "2026-12-21 owner"
+    }
+  }
+}

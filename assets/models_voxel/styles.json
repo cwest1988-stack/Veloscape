@@ -34,6 +34,7 @@
     "cottage/HW_White_Chalk_Cottage.glb": {"finish": "light"},
     "cottage_row/C6_Stone_Row.glb": {"finish": "stone", "tone": "grit"},
     "cottage_row/C7_Whitewash_Row.glb": {"finish": "light"},
+    "cottage_row/Sandstone_C6_Stone_Row.glb": {"finish": "stone", "tone": "sand"},
     "detached/D01_Red_Brick_Edwardian.glb": {"finish": "red"},
     "detached/D02_Yellow_Stock_Detached_Garage.glb": {"finish": "yellow"},
     "detached/D03_White_Render_Hipped.glb": {"finish": "light"},
