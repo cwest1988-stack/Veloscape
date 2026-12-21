@@ -17,15 +17,29 @@ func check():
 	var camera := Camera3D.new()
 	root.add_child(camera)
 	camera.current = true
-	for i in 16:
-		camera.position = Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 16.0) * 5.0
-		traffic._new_kit()
-		traffic._animate(false, 0.0, 0.0)
-		assert(traffic._sprite.frame_coords.y == i)
-		assert(traffic._sprite.basis.z.dot(camera.position.normalized()) > 0.999)
-		var phase = traffic._phase
-		traffic._animate(true, 0.0, 0.1)
-		assert(traffic._phase == phase)
+	for i in traffic.YAWS.size():
+		for side in [-1.0, 1.0]:
+			var angle := deg_to_rad(float(traffic.YAWS[i])) * float(side)
+			var direction := Vector3.FORWARD.rotated(Vector3.UP, angle)
+			traffic._new_kit()
+			for height in [0.0, 4.0]:
+				camera.position = direction * 10.0 + Vector3.UP * float(height)
+				traffic._animate(false, 0.0, 0.0)
+				var sprite: Sprite3D = traffic._sprite
+				assert(sprite.frame_coords.y == i)
+				if i > 0 and i < traffic.YAWS.size() - 1:
+					assert(sprite.flip_h == (side < 0.0))
+				var high := int(height > 1.0)
+				assert(sprite.frame_coords.x / traffic.STEPS == high)
+				var pitch: float = traffic.elevation(absf(angle), high)
+				var contact: Vector3 = sprite.transform * (Vector3.DOWN * traffic.CENTRE * cos(pitch))
+				assert((contact - camera.position).normalized().dot(-camera.position.normalized()) > 0.99999)
+				assert(traffic._shadow.frame_coords.y == traffic.YAWS.find(90))
+				assert(traffic._shadow.frame_coords.x == sprite.frame_coords.x % traffic.STEPS)
+				assert(traffic._shadow.position.is_equal_approx(Vector3.UP * traffic.CENTRE))
+				var phase = traffic._phase
+				traffic._animate(true, 0.0, 0.1)
+				assert(traffic._phase == phase)
 	camera.queue_free()
 	for left in [true, false]:
 		traffic.reset()

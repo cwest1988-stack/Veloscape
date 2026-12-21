@@ -2,13 +2,14 @@ extends SceneTree
 ## Run from the repo root with Godot --path game_hd2d --script ../tools/bake_oncoming.gd.
 ## This standalone process changes only in-memory kit choices. Never save player settings.
 const SIZE := 128
-const VIEWS := 16
+const TILE := 112
 const STEPS := 8
 
 func _initialize():
 	call_deferred("bake")
 
 func bake():
+	var views = load("res://scripts/oncoming.gd")
 	var settings = root.get_node("Settings")
 	var dest: String = settings.assets_dir().path_join("models_hd2d/oncoming")
 	DirAccess.make_dir_recursive_absolute(dest)
@@ -39,9 +40,12 @@ func bake():
 		root.add_child(sprite)
 		sprite.setup(rider, cam, null, {"sprite-lines": str(root.size.y)})
 		sprite.set_process(false)
-		var sheet := Image.create(SIZE * STEPS, SIZE * VIEWS, false, Image.FORMAT_RGBA8)
-		for view in VIEWS:
-			var ray := Vector3.FORWARD.rotated(Vector3.UP, TAU * view / VIEWS)
+		var sheet := Image.create(TILE * STEPS * 2, TILE * views.YAWS.size(), false, Image.FORMAT_RGBA8)
+		for view in views.YAWS.size() * 2:
+			var row: int = view / 2
+			var yaw := deg_to_rad(float(views.YAWS[row]))
+			var pitch: float = views.elevation(yaw, view % 2)
+			var ray := Vector3.FORWARD.rotated(Vector3.RIGHT, pitch).rotated(Vector3.UP, yaw)
 			cam.look_at_from_position(centre + ray * distance, centre, Vector3.UP)
 			for step in STEPS:
 				rider.garage_pair.roll = step * TAU / STEPS
@@ -57,7 +61,12 @@ func bake():
 					quit(1)
 					return
 				frame.convert(Image.FORMAT_RGBA8)
-				sheet.blit_rect(frame, Rect2i(0, 0, SIZE, SIZE), Vector2i(step, view) * SIZE)
+				var crop := Rect2i(8, 8, TILE, TILE)
+				if not crop.encloses(frame.get_used_rect()):
+					push_error("Clipped rider at view %d" % view)
+					quit(1)
+					return
+				sheet.blit_rect(frame, crop, Vector2i(step + (view % 2) * STEPS, row) * TILE)
 		var file := dest.path_join("%s_%s.png" % [kit[0], kit[1]])
 		if sheet.save_png(file) != OK:
 			quit(1)
