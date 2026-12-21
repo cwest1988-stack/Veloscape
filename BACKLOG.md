@@ -508,6 +508,10 @@ These need Chris's choices before they become items. One line each is enough.
 
 ## Done
 
+- 21 Dec 2026 — V-021 Pixel riders for oncoming traffic (`512901c9`, Codex). Both Garage v14 riders on
+  the Aeroad and SuperSix through SpriteRider. 16 views and 8 pedal frames per kit. Verified a live
+  pass, all four sheets and camera directions with `tools/test_oncoming.gd` and a studio preview.
+
 - 21 Dec 2026 — V-020 Random oncoming cyclists (`690bb04f`, Codex). One animated Classic rider with
   varied kit and pace on outdoor rides. Checked left and right traffic, loop seams, ring avoidance,
   open ends and reset with `tools/test_oncoming.gd`. Verified a pass on Sogocycle in chase view.
