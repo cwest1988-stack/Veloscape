@@ -508,6 +508,11 @@ These need Chris's choices before they become items. One line each is enough.
 
 ## Done
 
+- 21 Dec 2026 — V-019 Match ride scenery to the pixel art (`9a7ebddf`, Codex). 42 models, 71 shared
+  textures. Seasonal foliage, rail bridges, embankments, bank masonry, metalwork and pigeons use the
+  pixel grid. `tools/check_scenery.gd` verified 84 near and far meshes before sprite substitution.
+  Sogocycle spring km 4.017 and autumn km 4.64 reached gameplay.
+
 - 18 Dec 2026 — README rewritten to match the game (`2ea6381e`).
 - 19 Dec 2026 — A fresh checkout of main crashed when a ride started (graphics device reset, 5 of 6 test
   rides at `38315ab8`). Gone once the main folder's uncommitted work was committed (`6495360a`): 4 of 4
