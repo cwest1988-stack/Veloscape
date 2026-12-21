@@ -10,6 +10,11 @@ extends SceneTree
 ##   carve by more than CARVE_STEP or past CARVE_STEEP (35 degrees) (at a tile edge at most EDGE_STEPS x the texels);
 ##   at the far LODs (FAR: a vertex every 4 and 8 m, with the channel ceiling, _drawn_far) the line LINE_DROP under W at
 ##   FAR_LINE of the samples; and the plan's choice of pieces on made-up ones (_plan_kinds).
+## (V-018, "Fix the streams") Every end of a carved line within END_NEAR of the road's edge either reaches a culvert
+## headwall or is round, or joins other water (_road_ends): each headwall within HEAD_EDGE of a road's or side road's edge,
+## at its line's end, the drawn ground under its water over the last 3 m before it, nothing carved behind it; a round end
+## with no carved bed past its round water. Texels by a headwall may lie beside a road texel (never on one) and be cut
+## up to HEAD_CARVE; their step to the road texel behind the stone is counted, not checked.
 ## With -- --no-stream-carve: the same measures printed (before), nothing checked.
 ## Run: godot --headless --path game_hd2d --script res://tests/test_stream_carve.gd [-- --worlds=a,b]
 
@@ -87,6 +92,7 @@ func _world(dir: String, wn: String) -> void:
 			b0.stamp_all(w)
 		b0.release()
 		_texels(w, b, b0, wn)
+		_road_ends(w, b, wn)
 
 ## The plan's choice on made-up pieces (no test world has a natural river under OPEN_W): a natural river 3 m wide and a
 ## stream are carved, a river OPEN_W wide is not, nor a walled one.
@@ -194,7 +200,10 @@ func _texels(w: WorldData, b: WaterBanks, b0: WaterBanks, wn: String) -> void:
 	var bad_zone := 0
 	var steps_in := 0
 	var steps_edge := 0
+	var steps_head := 0
 	var deepest := 0.0
+	var deepest_head := 0.0
+	var by_head := 0
 	for ij: Vector2i in b.tiles:
 		var rec: Dictionary = b.tiles[ij]
 		var idx: PackedInt32Array = rec["idx"]
@@ -218,14 +227,22 @@ func _texels(w: WorldData, b: WaterBanks, b0: WaterBanks, wn: String) -> void:
 			var j := q / n
 			var px := ij.x * w.tile_size + i * w.hi_res
 			var pz := ij.y * w.tile_size + j * w.hi_res
-			deepest = maxf(deepest, B[q] - hn[x])
+			var hd := _head_near(b, Vector2(px, pz))
+			if hd.is_empty() or Vector2(px, pz).distance_to(hd["at"]) > float(hd["len"]) + 8.0:
+				deepest = maxf(deepest, B[q] - hn[x])
+			else:
+				deepest_head = maxf(deepest_head, B[q] - hn[x])
 			if hn[x] > B[q] + 0.0005:
 				bad_raise += 1
+			var by := not hd.is_empty() and Vector2(px, pz).distance_to(hd["at"]) <= WaterBanks.HEAD_NEAR + w.hi_res
 			if not R.is_empty():
 				for jj in range(maxi(0, j - WaterBanks.GUARD), mini(per - 1, j + WaterBanks.GUARD) + 1):
 					for ii in range(maxi(0, i - WaterBanks.GUARD), mini(per - 1, i + WaterBanks.GUARD) + 1):
 						if R[jj * n + ii] < G[jj * n + ii] + WaterBanks.PIN:
-							bad_road += 1
+							if by and (ii != i or jj != j):
+								by_head += 1          # (beside a road texel by a headwall: allowed)
+							else:
+								bad_road += 1
 			if b._vis_lake(px, pz):
 				bad_lake += 1
 			if b.zone_at(px, pz) != WaterBanks.Z_NONE:
@@ -244,6 +261,10 @@ func _texels(w: WorldData, b: WaterBanks, b0: WaterBanks, wn: String) -> void:
 					if (z2 == WaterBanks.Z_NBED or z2 == WaterBanks.Z_NBANK) and q2 < q:
 						continue          # (each pair of carved texels once)
 				var od := absf(B[q] - B[q2])
+				if by and not pos.has(q2) and ((not R.is_empty() and R[q2] < G[q2] + WaterBanks.PIN) or \
+						(Vector2(ij.x * w.tile_size + i2 * w.hi_res, ij.y * w.tile_size + j2 * w.hi_res) - (hd["at"] as Vector2)).dot(hd["u"]) > 0.0):
+					steps_head += 1               # (to the road texel or one behind a headwall: its stone covers it)
+					continue
 				if absf(H[q] - H[q2]) > minf(od + WaterBanks.CARVE_STEP, maxf(WaterBanks.CARVE_STEEP, od)) + 0.01:
 					if i == 0 or j == 0 or i == per or j == per or i2 == 0 or j2 == 0 or i2 == per or j2 == per:
 						steps_edge += 1
@@ -251,16 +272,182 @@ func _texels(w: WorldData, b: WaterBanks, b0: WaterBanks, wn: String) -> void:
 						steps_in += 1
 						if steps_in <= 5:
 							print("%s: step %.2f (was %.2f) at (%.1f, %.1f)" % [wn, absf(H[q] - H[q2]), od, px, pz])
-	print("%s: carved texels %d (deepest %.2f m); raised %d, by a road %d, in a lake %d, in a walled zone %d; steps grown by more than %.1f m or past 35 degrees %d (%d at tile edges)"
-		% [wn, carved, deepest, bad_raise, bad_road, bad_lake, bad_zone, WaterBanks.CARVE_STEP, steps_in, steps_edge])
+	print("%s: carved texels %d (deepest %.2f m, by the headwalls %.2f m); raised %d, by a road %d, in a lake %d, in a walled zone %d; steps grown by more than %.1f m or past 35 degrees %d (%d at tile edges); by a headwall beside a road texel %d, steps to it %d"
+		% [wn, carved, deepest, deepest_head, bad_raise, bad_road, bad_lake, bad_zone, WaterBanks.CARVE_STEP, steps_in, steps_edge, by_head, steps_head])
 	check(carved > 1000, "%s: texels carved (%d)" % [wn, carved])
 	check(deepest <= WaterBanks.CARVE_MAX + 0.001, "%s: deepest cut %.2f m (at most %.1f)" % [wn, deepest, WaterBanks.CARVE_MAX])
+	check(deepest_head <= WaterBanks.HEAD_CARVE + 0.001, "%s: deepest cut by a headwall %.2f m (at most %.1f)" % [wn, deepest_head, WaterBanks.HEAD_CARVE])
 	check(bad_raise == 0, "%s: %d carved texels raised" % [wn, bad_raise])
 	check(bad_road == 0, "%s: %d carved texels within %d of a road texel" % [wn, bad_road, WaterBanks.GUARD])
 	check(bad_lake == 0, "%s: %d carved texels in a visible lake" % [wn, bad_lake])
 	check(bad_zone == 0, "%s: %d carved texels in a walled run's zone" % [wn, bad_zone])
 	check(steps_in == 0, "%s: %d new steps over %.1f m inside the tiles" % [wn, steps_in, WaterBanks.CARVE_STEP])
 	check(steps_edge <= ceili(EDGE_STEPS * carved), "%s: %d new steps at tile edges (at most %d)" % [wn, steps_edge, ceili(EDGE_STEPS * carved)])
+
+## (V-018) The headwall whose carried-on line p lies nearest, within its length + 8 m of it ({} = none).
+func _head_near(b: WaterBanks, p: Vector2) -> Dictionary:
+	var best := {}
+	var bd := INF
+	for hd: Dictionary in b.heads:
+		var d := p.distance_to(hd["at"])
+		if d <= float(hd["len"]) + 8.0 and d < bd:
+			bd = d
+			best = hd
+	return best
+
+## (V-018) Every carved line's end by the road: at a headwall by the verge, or round, or joining other water.
+func _road_ends(w: WorldData, b: WaterBanks, wn: String) -> void:
+	var heads := 0
+	var rounds := 0
+	var joined := 0
+	var plain_bad := 0
+	for pc in b.carve:
+		var P: PackedVector2Array = pc["P"]
+		for e in 2:
+			var tip: int = pc["tip0"] if e == 0 else pc["tip1"]
+			var p := P[0] if e == 0 else P[P.size() - 1]
+			var near := float(b._road_nearest(w, p)[1]) <= WaterBanks.END_NEAR
+			if tip == WaterBanks.TIP_HEAD:
+				heads += 1
+			elif tip == WaterBanks.TIP_ROUND:
+				rounds += 1 if near else 0
+			elif near:
+				# (plain: the line goes on as another piece, or meets other water or a lake)
+				var goes_on := false
+				for o in b.carve:
+					if o == pc:
+						continue
+					var Q: PackedVector2Array = o["P"]
+					if Q[0].distance_to(p) < 0.05 or Q[Q.size() - 1].distance_to(p) < 0.05:
+						goes_on = true
+				if goes_on or _by_lake(w, p) or _walled_near(b, p, 3.0) or _other_water(b, pc, p):
+					joined += 1
+				else:
+					plain_bad += 1
+					if plain_bad <= 5:
+						print("%s: a square end by the road at (%.1f, %.1f)" % [wn, p.x, p.y])
+	check(plain_bad == 0, "%s: %d ends by the road neither at a headwall, round nor joining other water" % [wn, plain_bad])
+	var nh := 0
+	for hd: Dictionary in b.heads:
+		nh += 1
+		var at: Vector2 = hd["at"]
+		var u: Vector2 = hd["u"]
+		var wl: float = hd["w"]
+		# by the road's or a side road's edge
+		var nr: Array = b._road_nearest(w, at)
+		var arm := false
+		for q in [at + u * WaterBanks.HEAD_EDGE, at + u * (WaterBanks.HEAD_EDGE * 0.5)]:
+			arm = arm or b._on_any_road(w, q, Vector2(-u.y, u.x), 0.1) > 0
+		check(arm or (int(nr[0]) >= 0 and float(nr[1]) <= WaterBanks.HEAD_EDGE), "%s: the headwall at (%.1f, %.1f) %.2f m from the road's edge (at most %.1f)" % [wn, at.x, at.y, float(nr[1]), WaterBanks.HEAD_EDGE])
+		# at its line's end
+		var at_end := false
+		var slope := 0.0        # (its water's fall toward the stone, m per m: a downstream end drops to the ground there)
+		for pc in b.carve:
+			var P: PackedVector2Array = pc["P"]
+			var Wl: PackedFloat32Array = pc["W"]
+			var n := P.size()
+			if int(pc["tip0"]) == WaterBanks.TIP_HEAD and P[0].distance_to(at) < 0.05:
+				at_end = true
+				slope = (Wl[1] - Wl[0]) / maxf(P[0].distance_to(P[1]), 0.01)
+			if int(pc["tip1"]) == WaterBanks.TIP_HEAD and P[n - 1].distance_to(at) < 0.05:
+				at_end = true
+				slope = (Wl[n - 2] - Wl[n - 1]) / maxf(P[n - 1].distance_to(P[n - 2]), 0.01)
+		check(at_end, "%s: the headwall at (%.1f, %.1f) stands at its carved line's end" % [wn, at.x, at.y])
+		# its water shows over the last 3 m before the stone; nothing carved behind it
+		var under := 0
+		var ns := 0
+		var s := WaterBanks.HEAD_T + 0.25
+		while s <= WaterBanks.HEAD_T + 3.0:
+			var g := _drawn(w, at - u * s)
+			ns += 1
+			if g <= wl + slope * s - 0.05:
+				under += 1
+			s += 0.25
+		check(under * 4 >= ns * 3, "%s: the headwall at (%.1f, %.1f): water showing before it at %d of %d points" % [wn, at.x, at.y, under, ns])
+		var dug := 0
+		for sb in [1.0, 1.5, 2.0, 3.0]:
+			for lat in [-0.5, 0.0, 0.5]:
+				var q: Vector2 = at + u * sb + Vector2(-u.y, u.x) * lat
+				var g0 := _orig_ground(w, q)
+				var g1 := _drawn_texel(w, q)
+				if not is_nan(g0) and not is_nan(g1) and g1 < _orig_texel(w, q) - 0.001:
+					dug += 1
+		check(dug == 0, "%s: the headwall at (%.1f, %.1f): %d texels carved behind it" % [wn, at.x, at.y, dug])
+	# a round end: no carved bed past its round water (each Z_NBED texel within its line's half width)
+	var ends := {}                # 16 m cell -> [[p, u, half, reach], ...]
+	for pc in b.carve:
+		var P: PackedVector2Array = pc["P"]
+		for e in 2:
+			if int(pc["tip0"] if e == 0 else pc["tip1"]) != WaterBanks.TIP_ROUND:
+				continue
+			var p := P[0] if e == 0 else P[P.size() - 1]
+			var u := (p - (P[1] if e == 0 else P[P.size() - 2])).normalized()
+			var c := Vector2i(floori(p.x / 16.0), floori(p.y / 16.0))
+			if not ends.has(c):
+				ends[c] = []
+			ends[c].append([p, u, float(pc["half"]), float(pc["hw"]) + WaterBanks.CARVE_OUT])
+	var bed_past := 0
+	for ij: Vector2i in b.tiles:
+		var rec: Dictionary = b.tiles[ij]
+		var idx: PackedInt32Array = rec["idx"]
+		var zs: PackedByteArray = rec["zone"]
+		for x in idx.size():
+			if zs[x] != WaterBanks.Z_NBED:
+				continue
+			var q := Vector2(ij.x * w.tile_size + (idx[x] % w.hi_n) * w.hi_res, ij.y * w.tile_size + (idx[x] / w.hi_n) * w.hi_res)
+			var c := Vector2i(floori(q.x / 16.0), floori(q.y / 16.0))
+			for dz in range(-1, 2):
+				for dx in range(-1, 2):
+					for en in ends.get(c + Vector2i(dx, dz), []):
+						var p: Vector2 = en[0]
+						var d := q.distance_to(p)
+						if (q - p).dot(en[1]) > 0.0 and d > float(en[2]) + 0.01 and d < float(en[3]) and not _in_bed(b, q):
+							bed_past += 1
+							if bed_past <= 5:
+								print("%s: bed texel at (%.1f, %.1f) %.2f m past a round end at (%.1f, %.1f)" % [wn, q.x, q.y, d, p.x, p.y])
+	print("%s: ends by the road: %d at a headwall (%d headwalls), %d round, %d joining other water; bed texels past a round end %d" % [wn, heads, nh, rounds, joined, bed_past])
+	check(bed_past == 0, "%s: %d carved bed texels past a round end's water" % [wn, bed_past])
+
+## Is q within the bed (half width) of some carved line's own stretch (not past its ends)? (another line's bed)
+func _in_bed(b: WaterBanks, q: Vector2) -> bool:
+	for o in b.carve:
+		var Q: PackedVector2Array = o["P"]
+		for k in Q.size() - 1:
+			var ab := Q[k + 1] - Q[k]
+			var t := (q - Q[k]).dot(ab) / maxf(ab.length_squared(), 1e-9)
+			if t >= 0.0 and t <= 1.0 and (Q[k] + ab * t).distance_to(q) < float(o["half"]):
+				return true
+	return false
+
+## Does p lie within another carved line's ribbon (+ TIP_JOIN and half a metre)?
+func _other_water(b: WaterBanks, pc: Dictionary, p: Vector2) -> bool:
+	for o in b.carve:
+		if o == pc:
+			continue
+		var Q: PackedVector2Array = o["P"]
+		for k in Q.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, Q[k], Q[k + 1]).distance_to(p) <= float(o["hw"]) + WaterBanks.TIP_JOIN + 0.5:
+				return true
+	return false
+
+## The heights as loaded / as read from the file at the texel nearest q (NAN off the tiles).
+func _drawn_texel(w: WorldData, q: Vector2) -> float:
+	var ij := Vector2i(floori(q.x / w.tile_size), floori(q.y / w.tile_size))
+	if not w.tile_exists(ij):
+		return NAN
+	var h := w.load_tile_heights(ij)
+	var n := w.hi_n
+	var i := clampi(roundi((q.x - ij.x * w.tile_size) / w.hi_res), 0, n - 1)
+	var j := clampi(roundi((q.y - ij.y * w.tile_size) / w.hi_res), 0, n - 1)
+	return h[j * n + i] if h.size() == n * n else NAN
+
+func _orig_texel(w: WorldData, q: Vector2) -> float:
+	var ij := Vector2i(floori(q.x / w.tile_size), floori(q.y / w.tile_size))
+	var G: PackedFloat32Array = _orig_tile(w, ij)[0]
+	var n := w.hi_n
+	var i := clampi(roundi((q.x - ij.x * w.tile_size) / w.hi_res), 0, n - 1)
+	var j := clampi(roundi((q.y - ij.y * w.tile_size) / w.hi_res), 0, n - 1)
+	return G[j * n + i] if G.size() == n * n else NAN
 
 func _walled_near(b: WaterBanks, p: Vector2, r: float) -> bool:
 	for o in [Vector2.ZERO, Vector2(r, 0.0), Vector2(-r, 0.0), Vector2(0.0, r), Vector2(0.0, -r)]:

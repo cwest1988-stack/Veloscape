@@ -183,7 +183,9 @@ def test_constants_match_the_game():
     assert '"D": clampf(%s * w + %s, %s, %s)' % (a, b, lo, hi) in src
     assert '"r0": maxf(0.5, w * 0.5 - 0.5)' in src
     assert "var tg := lerpf(wa, wb, t) - D + CARVE_SLOPE * maxf(0.0, d - r0)" in src
-    assert "var cut := minf(gq - tg, minf(CARVE_MAX, CARVE_SLOPE * (out - d)))" in src
+    # (V-018) cmax is CARVE_MAX but on a line's last segment to a culvert's headwall by the road, which the game alone adds
+    assert "var cmax := CARVE_MAX" in src
+    assert "var cut := minf(gq - tg, minf(cmax, CARVE_SLOPE * (out - d)))" in src
 
 
 def main():

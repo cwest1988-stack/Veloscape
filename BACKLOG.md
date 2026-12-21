@@ -63,20 +63,21 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 - **A natural river's mouth inside a walled one's strip (found in V-014).** On climb-bank-road-matlock at the route's
   start (about (-858, -1555)) two natural rivers meet a walled crossing piece; their first 5-8 m lie inside its water
   and grass strip, where the strip's ground covers their ribbon for a metre or two.
-- **Streams that end short of the road (found in V-014).** With the streams showing, the ones the builder cut 13 m
-  short of a road now read as short square-ended pools in a field (Sogocycle km 5.8 and 11.2, snake-pass km 18.15),
-  and the carved bed runs half its width past the square end, a little dry hollow. Run the line on to the road's
-  culvert, or round the ribbon's end.
 - **Buried stretches of rivers 4 m and wider (found in V-014).** The load-time channel carve (water_banks.gd
   `_carve_tile`) takes natural streams and rivers under 4 m wide only. Wider natural rivers keep the builder's carve,
   and some stretches of them still lie under the ground (trough-of-bowland near km 10.0).
 - **Stream lines deep in the ground (found in V-014).** The carve lowers the ground at most 1 m, so where a stream's
   line runs more than that into the ground (a cutting, a steep bank; 0.1-0.4 % of the 1 m samples on the four test
   worlds) its ribbon is still partly hidden.
-- **Stream channels by houses (found in V-014).** The load-time carve lowers the ground up to 1 m beside a stream's
-  line wherever it runs, gardens included: on climb-snake-pass at km 15.52 a 4-point stub (water.json stream 16,
-  ground 0.6-0.9 m over its level) is now a trench about 1 m deep and 12 m wide in a lawn beside a house, ending square
-  3 m behind the pavement. Hide or culvert such stubs by the road, or keep the carve off building plots.
+- **Long streams still carved through gardens (found in V-018).** V-018 hides the short stub by the house at
+  climb-snake-pass km 15.52, but a long stream's carve still lowers the ground up to 1 m wherever its line runs,
+  gardens included. Keep the carve off building plots (water_banks.gd `_read_plots` already reads them).
+- **Culvert lines under hedges and walls (found in V-018).** The carried-on line to a headwall can pass under a
+  roadside hedge or wall; the scatter then drops the hedge plants that stand in the water (water_map), leaving a gap
+  the stone fills only in part (Sogocycle km 5.8). Leave a gap in the hedge or lay a short pipe under it instead.
+- **Sloping water before a dropping headwall (found in V-018).** Where a downstream end falls to the ground at its
+  headwall (snake-pass km 18.18: up to 2 m over 13 m), the drawn ribbon is a flat sheet tilted along the slope. A small
+  fall or a step of riffles would read better.
 - **Journey sections get no stream carve (found in V-014).** `world_data.gd _load_banks` returns before the banks for
   a journey section, so on worlds/c2c the streams stay buried until it is rebuilt with the new builder. The carve is
   pointwise and needs no section levels, so it could run alone there.
@@ -415,6 +416,30 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   lower contrast than the old tile (moire, Inbox). New heath_albedo / _far / _normal (flat) in textures_px and
   textures_px32 (only those files: made with --dest into scratch and copied). Snake-pass km 20.78 on screen: ground
   beyond the carpet (162, 110, 35) -> (87, 85, 63), the carpet (87, 84, 55).
+
+### V-018 Streams that reach the road
+- **Owner:** Claude. Merged to main on 21 Dec (branch `streams/road-ends`); Chris approved it from screenshots.
+- **Evidence:** Chris, 21 Dec: "Fix the streams". The builder (water.py SMALL_CLEAR) cuts each stream about 13 m short
+  of the road, so since V-014 showed them they end as square pools 15-20 m from the road with the carved bed running on
+  past the square end as a dry hollow (Sogocycle km 1.82, 3.79, 5.8, 9.25, 11.2; snake-pass km 18.15), and a 4-point
+  stub at snake-pass km 15.52 was a 1 m trench in a lawn beside a house.
+- **Done when:** a stream end heading to the road (or with another end across it) runs on to a low stone culvert
+  headwall at the foot of the verge, with water showing up to it and nothing carved behind it; other free ends are
+  round, the bed stopping with them; the stub by the house is gone; the canal, walled crossings, river banks and bank
+  planting are unchanged; existing worlds are fixed at load (no rebuild); the game runs with no new errors.
+- **Status, 21 Dec:** built in the game only (water_banks.gd `_road_ends` / `_carry_on`, bank_mesh.gd `_head_stone`,
+  water.gd round ends, water_map.gd, world_data.gd). An end within 16 m of the road's edge heading toward it (or with
+  a paired end across) is carried on along its heading to the last texel before the road's; the carve there may cut
+  1.5 m (else 1 m), and a downstream end may fall up to 2 m to the ground at the stone. No culvert where the ground
+  along the way stands more than 1.3 m over the water or 0.3 m under it, within 9 m of a house or garden wall, or
+  where other water is in the way; those ends are rounded. Lines under 20 m by a house are hidden. Ends (culverts /
+  round / not culverted / stubs hidden): Sogocycle 5 (50 m) / 12 / 3 / 0; snake-pass 1 (13 m) / 126 / 23 / 1 (the km
+  15.52 stub); trough-of-bowland 10 (109 m) / 78 / 28 / 0. Checks: test_stream_carve 121 (new: every end by the road
+  is a headwall, round or joined; water shows before each headwall; nothing carved behind it; no bed past a round
+  end), test_canal_banks 12550 (water 5975 points W -0.133, strip 4440 top -0.090, L 24.51, unchanged), river_banks
+  1114, bank_planting 273093, all passed; builder test_water_channel 7 and test_water_clear 12 pass; the Sogocycle
+  ride test rides with only the 11 known errors. Steps over 0.5 m where there were none on Sogocycle 593 -> 597;
+  steps from the carve to the road's texels behind the headwalls (not counted as new steps) 43 / 6 / 48.
 
 ## Next
 

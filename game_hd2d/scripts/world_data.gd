@@ -417,6 +417,11 @@ func _load_banks() -> void:
 	water_data = b.plan(self, raw, not ("--no-bank-lift" in args), kinds)
 	if b.runs.is_empty():
 		water_data = {}
+		if not b.heads.is_empty() or int(b.stats["road_ends"].get("round", 0)) + int(b.stats["road_ends"].get("stub", 0)) > 0:
+			# (V-018: the streams carried on to the road, their ends marked: water.gd and the water map draw that)
+			water_data = b.road_data
+			_water_map = WaterMap.new()
+			_water_map.build(water_data)
 		print("BANKS: no walled water (natural rivers and streams %.2f km, plan %d ms)" % [
 			float(b.stats["natural_km"]["river"]) + float(b.stats["natural_km"]["stream"]), int(b.stats["plan_ms"])])
 		if b.carve.is_empty():

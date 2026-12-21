@@ -7,6 +7,7 @@ const WATER_SHADER := preload("res://shaders/water.gdshader")
 const WaterMap := preload("res://scripts/water_map.gd")
 const WIDE_HW := 2.59     # (V-014) a ribbon this half wide or more (water_banks.gd OPEN_W / 2 + PAD): a stream ends at it
 const FADE_LEN := 8.0     # ... fading to the river's look over this many metres (water.gdshader fade_on)
+const ROUND_SEGS := 8     # (V-018) a stream's free end: a half disc of this many triangles (water_banks.gd TIP_ROUND)
 
 ## A small ribbon's points cut where its line enters a wider ribbon or a lake (_wide): the pieces outside, each with
 ## its end at the wider water's edge (found to 1/1024 of the segment), as [points, its first end at one, its last].
@@ -156,6 +157,7 @@ func build(world: WorldData, tex: SharedTextures) -> void:
 			continue          # (V-014) in a visible lake (the lake draws it), or a lined run (below); natural, floating, steep: as before
 		var hw: float = float(river["width"]) * 0.5 + 0.6
 		var small := str(river.get("kind", "")) == "stream" or (str(river.get("kind", "")) == "river" and float(river["width"]) < 4.0)
+		var tips: Array = river.get("tips", [0, 0])       # (V-018: water_banks.gd TIP_*; a round end gets a half disc)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var n_tri := 0
@@ -188,6 +190,27 @@ func build(world: WorldData, tex: SharedTextures) -> void:
 						n_tri += 2
 				prev_l = l
 				prev_r = r
+			# (V-018) a stream's free end, round: the water and its carved bed end together (a square end left a dry
+			# hollow past it)
+			for e in 2:
+				var at_end: bool = (not piece[1] and rp[0] == pts[0]) if e == 0 else (not piece[2] and rp[rp.size() - 1] == pts[pts.size() - 1])
+				if not at_end or int(tips[e]) != 1 or rp.size() < 2:
+					continue
+				var p: Array = rp[0] if e == 0 else rp[rp.size() - 1]
+				var q: Array = rp[1] if e == 0 else rp[rp.size() - 2]
+				var u := Vector2(p[0] - q[0], p[1] - q[1]).normalized()
+				var c := Vector3(p[0], p[2], p[1])
+				if u == Vector2.ZERO or not world.owns_xz(c.x, c.z):
+					continue
+				var uv := Vector2(fd[0] if e == 0 else fd[rp.size() - 1], 0.0)
+				var rg := Vector2(-u.y, u.x)
+				for i in ROUND_SEGS:
+					var a0 := PI * float(i) / ROUND_SEGS
+					var a1 := PI * float(i + 1) / ROUND_SEGS
+					var v0 := c + Vector3(rg.x * cos(a0) + u.x * sin(a0), 0.0, rg.y * cos(a0) + u.y * sin(a0)) * hw
+					var v1 := c + Vector3(rg.x * cos(a1) + u.x * sin(a1), 0.0, rg.y * cos(a1) + u.y * sin(a1)) * hw
+					MeshLib._tri(st, c, v0, v1, Vector3.UP, uv, uv, uv)
+					n_tri += 1
 		if n_tri > 0:
 			# (a stream whose line stands well above the ground at most of its points floats, the builder's levels:
 			# drawn as before, not as a stream in its channel; BACKLOG Inbox "River levels far above the ground")

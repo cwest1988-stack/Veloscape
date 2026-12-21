@@ -10,6 +10,8 @@ extends RefCounted
 ## A culvert end (water_banks.gd END_CULVERT: a lesser water cut back behind a greater one's strip, a side road or the
 ## road) and a river's or stream's free end get a stone headwall across the water with a coping slab and a dark culvert
 ## mouth on its water face.
+## (V-018) A stream carried on to the road (water_banks.gd `heads`) ends at the verge in the same headwall and mouth,
+## smaller and lower, with no deck.
 ## Materials: bank_wall.gdshader (part in UV2.x: 0 brick, 1 coping, 2 mouth), bank_strip.gdshader (layer in COLOR.r).
 ## Rivers and streams: their wall faces (caps and end walls too) in the field-wall stone at the run's middle
 ## (HdWalls.proj_for, as the bridges; plain grey stone with the HD walls off), the coping bank_wall's, tinted to match.
@@ -104,7 +106,7 @@ class Buf:
 
 static func build_into(parent: Node3D, world, tex) -> void:
 	var banks = world.banks
-	if banks == null or (banks.runs as Array).is_empty():
+	if banks == null or ((banks.runs as Array).is_empty() and (banks.heads as Array).is_empty()):
 		return
 	var t0 := Time.get_ticks_usec()
 	var mats := (_materials(tex) as Dictionary).duplicate()
@@ -139,6 +141,24 @@ static func build_into(parent: Node3D, world, tex) -> void:
 	WaterBanks._each(nr, func(i: int) -> void: outs[i] = _run_bufs(world, banks.runs[i], looks[i], hts))
 	var bufs := {}                        # [tile, material name ("wall0", "wall1", "strip", "stone:<family>")] -> Buf
 	var aprons := 0
+	# (V-018) the headwalls of the streams carried on to the road
+	if not (banks.heads as Array).is_empty():
+		var hctx := {"world": world, "bufs": {}, "ts": float(world.tile_size)}
+		for hd: Dictionary in banks.heads:
+			var at: Vector2 = hd["at"]
+			var fam := HdWallsS.family_at(world, at.x, at.y)
+			var key := "stone:" + fam
+			if not mats.has(key):
+				var m: Material = HdWallsS.proj_for(world, at.x, at.y)
+				mats[key] = m if m != null else _plain_stone()
+			var ct: Color = WaterBanks.COPE_TINT.get(fam, WaterBanks.COPE_DEFAULT)
+			hctx["face"] = key
+			hctx["cope"] = "wall0"
+			hctx["tint"] = Color(ct.r * STONE_DIM.r, ct.g * STONE_DIM.g, ct.b * STONE_DIM.b)
+			var hw: float = float(hd["width"]) * 0.5 + WaterBanks.PAD
+			_head_stone(hctx, at, hd["u"], float(hd["w"]), float(hd["top"]), hw + WaterBanks.HEAD_LIP, float(hd["bot"]), float(hd["width"]),
+				float(hd["back"]))
+		outs.append({"bufs": hctx["bufs"], "aprons": 0})
 	for o: Dictionary in outs:
 		var ob: Dictionary = o["bufs"]
 		for key in ob:
@@ -561,41 +581,11 @@ static func _headwall(ctx: Dictionary, r: Dictionary, e: int) -> void:
 	var vi := 0 if e == 0 else last
 	var w: float = r["W"][vi]
 	var top := maxf(float(r["C"][0][vi]), float(r["C"][1][vi])) + W_HEAD_UP
-	var ct := top - W_COPE_T
-	var L: float = float(r["rw"]) + W_HEAD_OUT
-	var bot: float = w - float(r["bed"]) - 0.3
-	var x0 := -W_HEAD_T
-	var o := W_COPE_OVER
-	var tint: Color = ctx["tint"]
-	var face := _buf(ctx, at, ctx["face"])
-	var wall := _buf(ctx, at, ctx["cope"])
+	_head_stone(ctx, at, u, w, top, float(r["rw"]) + W_HEAD_OUT, w - float(r["bed"]) - 0.3, float(r["width"]))
 	var p := func(al: float, l: float, y: float) -> Vector3:
 		return Vector3(at.x + u.x * al + lat.x * l, y, at.y + u.y * al + lat.y * l)
-	var into := Vector3(-u.x, 0.0, -u.y)
 	var back := Vector3(u.x, 0.0, u.y)
 	var side := Vector3(lat.x, 0.0, lat.y)
-	# the stone: water face, back, ends
-	for f in [[x0, into], [0.0, back]]:
-		face.quad(p.call(f[0], -L, bot), p.call(f[0], L, bot), p.call(f[0], L, ct), p.call(f[0], -L, ct), f[1], 0.0, w, Color.WHITE,
-			Vector2(-L, bot), Vector2(L, bot), Vector2(L, ct), Vector2(-L, ct))
-	for sg in [-1.0, 1.0]:
-		face.quad(p.call(x0, sg * L, bot), p.call(0.0, sg * L, bot), p.call(0.0, sg * L, ct), p.call(x0, sg * L, ct), side * sg, 0.0, w,
-			Color.WHITE, Vector2(x0, bot), Vector2(0.0, bot), Vector2(0.0, ct), Vector2(x0, ct))
-	# the coping slab
-	var a0 := x0 - o
-	var a1 := o
-	var l0 := -L - o
-	var l1 := L + o
-	wall.quad(p.call(a0, l0, top), p.call(a1, l0, top), p.call(a1, l1, top), p.call(a0, l1, top), Vector3.UP, 1.0, w, tint,
-		Vector2(l0, 0), Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0))
-	wall.quad(p.call(a0, l0, ct), p.call(a0, l1, ct), p.call(a0, l1, top), p.call(a0, l0, top), into, 1.0, w, tint,
-		Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0), Vector2(l0, 0))
-	wall.quad(p.call(a1, l0, ct), p.call(a1, l1, ct), p.call(a1, l1, top), p.call(a1, l0, top), back, 1.0, w, tint,
-		Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0), Vector2(l0, 0))
-	for sg in [-1.0, 1.0]:
-		var l := l1 if sg > 0.0 else l0
-		wall.quad(p.call(a0, l, ct), p.call(a1, l, ct), p.call(a1, l, top), p.call(a0, l, top), side * sg, 1.0, w, tint)
-	wall.quad(p.call(a0, l0, ct), p.call(a1, l0, ct), p.call(a1, l1, ct), p.call(a0, l1, ct), Vector3.DOWN, 1.0, w, tint * 0.6)
 	# the ground behind it: a grass deck at the strip's height HEAD_DECK back, skirted, as a box end's (the terrain there
 	# dips within a texel of the water's ceiling: the stone's back stood ~1 m proud of it); none where it would reach the
 	# road or a side road
@@ -615,9 +605,50 @@ static func _headwall(ctx: Dictionary, r: Dictionary, e: int) -> void:
 		for sg in [-1.0, 1.0]:
 			strip.quad(p.call(0.0, sg * lw, w - SKIRT), p.call(dk, sg * lw, w - SKIRT), p.call(dk, sg * lw, ys), p.call(0.0, sg * lw, ys),
 				side * sg, 0.0, w, cl)
+
+## A headwall's stone at `at` (the water's end; u out of the water): HEAD_T thick inside the end and `back` on past it,
+## L either side of the line, from bot to top with a coping slab, and the culvert's mouth on its water face (water level
+## w, its width).
+static func _head_stone(ctx: Dictionary, at: Vector2, u: Vector2, w: float, top: float, L: float, bot: float, width: float,
+		back_m := 0.0) -> void:
+	var lat := Vector2(-u.y, u.x)
+	var ct := top - W_COPE_T
+	var x0 := -W_HEAD_T
+	var o := W_COPE_OVER
+	var tint: Color = ctx["tint"]
+	var face := _buf(ctx, at, ctx["face"])
+	var wall := _buf(ctx, at, ctx["cope"])
+	var p := func(al: float, l: float, y: float) -> Vector3:
+		return Vector3(at.x + u.x * al + lat.x * l, y, at.y + u.y * al + lat.y * l)
+	var into := Vector3(-u.x, 0.0, -u.y)
+	var back := Vector3(u.x, 0.0, u.y)
+	var side := Vector3(lat.x, 0.0, lat.y)
+	var x1 := back_m
+	# the stone: water face, back, ends
+	for f in [[x0, into], [x1, back]]:
+		face.quad(p.call(f[0], -L, bot), p.call(f[0], L, bot), p.call(f[0], L, ct), p.call(f[0], -L, ct), f[1], 0.0, w, Color.WHITE,
+			Vector2(-L, bot), Vector2(L, bot), Vector2(L, ct), Vector2(-L, ct))
+	for sg in [-1.0, 1.0]:
+		face.quad(p.call(x0, sg * L, bot), p.call(x1, sg * L, bot), p.call(x1, sg * L, ct), p.call(x0, sg * L, ct), side * sg, 0.0, w,
+			Color.WHITE, Vector2(x0, bot), Vector2(x1, bot), Vector2(x1, ct), Vector2(x0, ct))
+	# the coping slab
+	var a0 := x0 - o
+	var a1 := x1 + o
+	var l0 := -L - o
+	var l1 := L + o
+	wall.quad(p.call(a0, l0, top), p.call(a1, l0, top), p.call(a1, l1, top), p.call(a0, l1, top), Vector3.UP, 1.0, w, tint,
+		Vector2(l0, 0), Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0))
+	wall.quad(p.call(a0, l0, ct), p.call(a0, l1, ct), p.call(a0, l1, top), p.call(a0, l0, top), into, 1.0, w, tint,
+		Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0), Vector2(l0, 0))
+	wall.quad(p.call(a1, l0, ct), p.call(a1, l1, ct), p.call(a1, l1, top), p.call(a1, l0, top), back, 1.0, w, tint,
+		Vector2(l0, 0), Vector2(l1, 0), Vector2(l1, 0), Vector2(l0, 0))
+	for sg in [-1.0, 1.0]:
+		var l := l1 if sg > 0.0 else l0
+		wall.quad(p.call(a0, l, ct), p.call(a1, l, ct), p.call(a1, l, top), p.call(a0, l, top), side * sg, 1.0, w, tint)
+	wall.quad(p.call(a0, l0, ct), p.call(a1, l0, ct), p.call(a1, l1, ct), p.call(a0, l1, ct), Vector3.DOWN, 1.0, w, tint * 0.6)
 	# the mouth
 	var yc := w - W_MOUTH_DROP
-	var rad := minf(minf(float(r["width"]) * 0.5, W_MOUTH_R), ct - 0.08 - yc)
+	var rad := minf(minf(width * 0.5, W_MOUTH_R), ct - 0.08 - yc)
 	if rad > 0.1:
 		var cen: Vector3 = p.call(x0 - 0.01, 0.0, yc)
 		var segs := 14

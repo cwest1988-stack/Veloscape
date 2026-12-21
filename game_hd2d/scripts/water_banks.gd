@@ -130,6 +130,36 @@ const CARVE_PAD := 4           # texels past a tile's edge the carve is worked o
 const BED_MUD := 80            # the mud paint (of 255) on a carved bed (patch_weights)
 const CHAN_DROP := 0.15        # the far-LOD channel ceiling: this under the ribbon (depth precision far off)
 
+## Streams that reach the road (V-018; Chris, 21 Dec 2026: "Fix the streams"). The builder stops every water narrower
+## than OPEN_W 10 m (and up to a point's spacing more) short of the road's edge, as if piped under (builder water.py
+## SMALL_CLEAR), so a visible stream ended as a square pool in the field. As a world loads (_road_ends), each end of a
+## natural stream or narrow river within END_NEAR of the road's edge that heads into it (CROSS_TOWARD, or CROSS_PAIR with
+## another water's end across the road within PAIR_S along it) is carried on along its heading, at its level, to the foot
+## of the verge (the last texel before the road's) and ends there in a small stone headwall with a dark culvert mouth
+## (`heads`, bank_mesh.gd); the carve runs to the headwall, up to HEAD_CARVE deep, and stops at it. Not where the line would cross a lake or
+## another water, float, run into ground too high to carve, or pass a house or garden wall (HEAD_PLOT). Every other free
+## end (none of these, not in or at another water) gets a round end on its ribbon, and the carve's bed and water stop
+## with it. A stub (under STUB_LEN) cut by the road beside a house or garden that is not culverted is not drawn or carved
+## (climb-snake-pass km 15.52: a 12 m trench in a lawn).
+enum { TIP_PLAIN, TIP_ROUND, TIP_HEAD }
+const END_NEAR := 16.0         # an end this near the road's edge (the builder's cut: hw + 10..14)
+const HEAD_EXT := 24.0         # carried on at most this far along its heading
+const HEAD_BACK := 0.5         # the headwall's back this past the middle of the last texel before the road's
+const HEAD_EDGE := 3.5         # ... and within this of the road's or a side road's edge (else no culvert)
+const HEAD_LOW := 0.55         # the headwall's top: the ground behind it, kept to the water + this ...
+const HEAD_HIGH := 1.3         # ... to this
+const HEAD_LIP := 0.4          # its reach past each side of the drawn ribbon
+const HEAD_DEEP := 2.0         # its stone at most this far on behind the water's end (to the first road texel)
+const HEAD_NEAR := 7.0         # the carve within this of a headwall may come beside a road texel (never onto one)
+const HEAD_RISE := 1.3         # no culvert where the ground along the carried-on line stands over the water by more ...
+const HEAD_FLOAT := 0.3        # ... or under it by more (the water would stand in the air)
+const HEAD_DROP := 2.0         # a downstream end's water falls at most this to the headwall
+const HEAD_CARVE := 1.5        # the carve along the carried-on line: at most this deep (CARVE_MAX elsewhere); the step to
+                               # the road's texels behind the headwall is left to its stone (not relaxed)
+const HEAD_PLOT := 9.0         # no culvert with a house, a garden wall or pier within this of the carried-on line
+const STUB_LEN := 20.0
+const TIP_JOIN := 1.0          # an end within this past another water's drawn edge joins it: no round end
+
 ## Stone coping tints by the building stone there (world.regions.stone_at; HdWalls families)
 const COPE_TINT := {"lime": Color("b9b5a8"), "cots": Color("c9b48a"), "grit": Color("a59a80"), "sand": Color("a8977a"),
 	"slate": Color("4d575c"), "granite": Color("8e8c88"), "redsand": Color("8a5848"), "whin": Color("4a4844")}
@@ -163,6 +193,8 @@ var _on := {}                 # kind -> true: the walled kinds this load (--bank
 var carve_on := true          # --no-stream-carve: false
 var carve: Array = []         # natural channels: {kind, P, W, hw, half, D, r0, len}
 var run_tiles := {}           # the tiles the walled runs reach (bank_mesh reads only these)
+var heads: Array = []         # (V-018) culvert headwalls at the verge: {at, u (out of the water), w, width, top, bot, src}
+var road_data := {}           # (V-018) water.json with the streams carried on to the road and their ends marked ("tips")
 var high_cells := {}          # (natural channels) Vector2i HIGH_CELL cell -> true: a carved piece's point there stands
                               # more than FLOAT_MAX over the ground (floats_at)
 const HIGH_CELL := 8.0
@@ -229,6 +261,8 @@ func plan(world, raw: Dictionary, lift := true, kinds: Array = []) -> Dictionary
 	var data: Dictionary = raw.duplicate(true)
 	_lakes = WaterMap.new()
 	_lakes.build({"lakes": data.get("lakes", [])})
+	_road_ends(world, data)
+	road_data = data.duplicate()          # (its rivers as carried on, before the split below)
 	var rivers: Array = data.get("rivers", [])
 	var out: Array = []
 	for ri in rivers.size():
@@ -236,10 +270,13 @@ func plan(world, raw: Dictionary, lift := true, kinds: Array = []) -> Dictionary
 		rv["src"] = ri
 		var kind := str(rv.get("kind", ""))
 		var kd: Dictionary = KINDS.get(kind, {})
-		if not _on.has(kind) or (rv.get("pts", []) as Array).size() < 2:
+		if not _on.has(kind) or (rv.get("pts", []) as Array).size() < 2 or str(rv.get("why", "")) == "stub":
 			out.append(rv)
 			continue
 		var width := float(rv.get("width", kd["width"]))
+		var tips: Array = rv.get("tips", [TIP_PLAIN, TIP_PLAIN])      # (V-018: on the pieces that keep the line's ends)
+		var p_first: Array = rv["pts"][0]
+		var p_last: Array = rv["pts"][-1]
 		var parts := _split_at_lakes(rv["pts"], 4.0 if bool(kd["cross"]) else 1.0)
 		for pi in parts.size():
 			var part: Dictionary = parts[pi]
@@ -257,6 +294,8 @@ func plan(world, raw: Dictionary, lift := true, kinds: Array = []) -> Dictionary
 				subs = _split_floating(part["pts"], width * 0.5 + PAD, kd)
 			for sp in subs:
 				var e := {"kind": rv["kind"], "width": width, "pts": sp["pts"], "src": ri, "skip": sp["skip"]}
+				if int(tips[0]) != TIP_PLAIN or int(tips[1]) != TIP_PLAIN:
+					e["tips"] = [int(tips[0]) if sp["pts"][0] == p_first else TIP_PLAIN, int(tips[1]) if sp["pts"][-1] == p_last else TIP_PLAIN]
 				if part["skip"]:
 					e["why"] = "lake"
 					stats["lake_skip"] += _plen(sp["pts"])
@@ -324,8 +363,280 @@ func _carve_plan(out: Array) -> void:
 			if d.length() < 0.2:
 				d = P[mini(k + 1, P.size() - 1)] - P[maxi(k - 1, 0)]
 			T.append(d.normalized())
+		var tips: Array = e.get("tips", [TIP_PLAIN, TIP_PLAIN])
 		carve.append({"kind": kind, "P": P, "W": W, "T": T, "hw": w * 0.5 + PAD, "half": w * 0.5,
-			"D": clampf(0.1 * w + 0.15, 0.35, 0.6), "r0": maxf(0.5, w * 0.5 - 0.5), "len": ln})
+			"D": clampf(0.1 * w + 0.15, 0.35, 0.6), "r0": maxf(0.5, w * 0.5 - 0.5), "len": ln,
+			"tip0": int(tips[0]), "tip1": int(tips[1])})
+
+## (V-018) Streams that reach the road: data's natural streams and narrow rivers (in place) carried on from the ends the
+## builder cut short of the road to a culvert headwall at the verge (`heads`), their other free ends marked round, and
+## stubs by houses hidden. Each line's ends in "tips": [TIP_*, TIP_*]; a hidden stub "skip": true, "why": "stub".
+func _road_ends(world, data: Dictionary) -> void:
+	heads = []
+	var rs := {"culvert": 0, "round": 0, "stub": 0, "plot": 0, "high": 0, "float": 0, "blocked": 0, "far": 0, "away": 0, "m": 0.0}
+	stats["road_ends"] = rs
+	if not carve_on:
+		return                # (--no-stream-carve: the streams as the file has them)
+	var rivers: Array = data.get("rivers", [])
+	# every river's, canal's and stream's segments by 16 m cell (another water at an end, or across a carried-on line)
+	var sgrid := {}
+	for ri in rivers.size():
+		var pts: Array = rivers[ri].get("pts", [])
+		var hw := float(rivers[ri].get("width", 4.0)) * 0.5 + PAD
+		for k in pts.size() - 1:
+			var box := Rect2(Vector2(pts[k][0], pts[k][1]), Vector2.ZERO).expand(Vector2(pts[k + 1][0], pts[k + 1][1])).grow(hw + TIP_JOIN)
+			_grid_add_cells(sgrid, box, 16.0, ri << 16 | k)
+	# the ends to look at, and which are by the road: [ri, e, p, u, level, width, i (route sample), gap, side]
+	var cand: Array = []
+	for ri in rivers.size():
+		var rv: Dictionary = rivers[ri]
+		var kind := str(rv.get("kind", ""))
+		var pts: Array = rv.get("pts", [])
+		if (kind != "stream" and kind != "river") or pts.size() < 2 or float(rv.get("width", KINDS[kind]["width"])) >= OPEN_W:
+			continue
+		rv["tips"] = [TIP_PLAIN, TIP_PLAIN]
+		for e in 2:
+			var p := Vector2(pts[0][0], pts[0][1]) if e == 0 else Vector2(pts[-1][0], pts[-1][1])
+			# (the heading over the last 4 m or more: the points are 4 m apart, the last may be closer)
+			var u := Vector2.ZERO
+			for k in range(1, pts.size()):
+				var q: Array = pts[k] if e == 0 else pts[pts.size() - 1 - k]
+				u = p - Vector2(q[0], q[1])
+				if u.length() >= 3.5:
+					break
+			if u.length() < 0.5:
+				continue
+			u = u.normalized()
+			if _joins(rivers, sgrid, ri, p) or _vis_lake(p.x, p.y):
+				continue
+			rv["tips"][e] = TIP_ROUND
+			var nr := _road_nearest(world, p)
+			if nr[0] < 0 or float(nr[1]) > END_NEAR:
+				continue
+			cand.append([ri, e, p, u, float((pts[0] if e == 0 else pts[-1])[2]), float(rv.get("width", 2.5)), nr[0], nr[1], nr[2]])
+	for c in cand:
+		var ri: int = c[0]
+		var e: int = c[1]
+		var p: Vector2 = c[2]
+		var u: Vector2 = c[3]
+		var i: int = c[6]
+		var b: int = i * 8
+		var rc := Vector2(world.route[b], world.route[b + 2])
+		var tow := u.dot((rc - p).normalized())
+		var paired := false
+		var t := Vector2(world.route[mini(i + 1, world.route_n - 1) * 8] - world.route[maxi(i - 1, 0) * 8],
+			world.route[mini(i + 1, world.route_n - 1) * 8 + 2] - world.route[maxi(i - 1, 0) * 8 + 2]).normalized()
+		for o in cand:
+			if int(o[0]) != ri and float(o[8]) != float(c[8]) and absf(((o[2] as Vector2) - p).dot(t)) <= PAIR_S and \
+					(o[2] as Vector2).distance_to(p) <= 2.0 * (END_NEAR + float(world.route[b + 4])):
+				paired = true
+		var rv: Dictionary = rivers[ri]
+		if tow < CROSS_TOWARD and not (paired and tow >= CROSS_PAIR):
+			rs["away"] += 1
+			continue
+		var why := _carry_on(world, rivers, sgrid, ri, c)
+		if why != "":
+			rs[why] += 1
+			if why == "plot" and _plen(rv["pts"]) < STUB_LEN:
+				rv["skip"] = true
+				rv["why"] = "stub"
+				rs["stub"] += 1
+			continue
+	for rv in rivers:
+		for tp in rv.get("tips", []):
+			rs["round"] += 1 if int(tp) == TIP_ROUND and str(rv.get("why", "")) != "stub" else 0
+			rs["culvert"] += 1 if int(tp) == TIP_HEAD else 0
+
+## (V-018) Carry end c (_road_ends' [ri, e, p, u, level, width, ...]) on along its heading to the verge, with its headwall:
+## "" when done, else why not ("plot", "high", "float", "blocked", "far").
+func _carry_on(world, rivers: Array, sgrid: Dictionary, ri: int, c: Array) -> String:
+	var e: int = c[1]
+	var p: Vector2 = c[2]
+	var u: Vector2 = c[3]
+	var w: float = c[4]
+	var width: float = c[5]
+	var hw := width * 0.5 + PAD
+	var nv := Vector2(-u.y, u.x)
+	var stop := -1.0
+	var s := 0.0
+	while s <= HEAD_EXT:
+		var x := p + u * s
+		if _pinned(x.x, x.y) or world.on_road(x.x, x.y, 0.3) or _on_any_road(world, x, nv, hw) > 0:
+			stop = s
+			break
+		s += 0.25
+	if stop < 0.0:
+		return "far"
+	# the headwall's back HEAD_BACK past the middle of the last texel before the road's (the deepest the carve gets
+	# there), and no further than a quarter metre into the road texel's own
+	var xa := p + u * maxf(stop - 0.25, 0.0)
+	var ta := Vector2(roundf(xa.x / _res), roundf(xa.y / _res)) * _res
+	var ext := clampf((ta - p).dot(u) + HEAD_BACK, 0.0, stop + 0.25)
+	var at := p + u * ext
+	var nr := _road_nearest(world, at)
+	var arm := false
+	for q in [at + u * HEAD_EDGE, at + u * (HEAD_EDGE * 0.5)]:
+		arm = arm or _on_any_road(world, q, nv, 0.1) > 0
+	if not arm and (nr[0] < 0 or float(nr[1]) > HEAD_EDGE):
+		return "far"              # (a road texel that is no road's: a bridge's, a rail line's)
+	# its level at the headwall: a downstream end (the builder's levels fall along the line) drops to the ground there
+	# where the water would stand in the air over it (climb-snake-pass km 18.18: 1.5 m), at most HEAD_DROP; an upstream
+	# end, or one over ground about its level, stays level
+	var wh := w
+	if e == 1:
+		var gl := INF
+		for sv in [ext - 3.0, ext - 2.0, ext - 1.0, ext]:
+			var xg := p + u * maxf(sv, 0.0)
+			gl = minf(gl, _ground(xg.x, xg.y))
+		if gl < w - HEAD_FLOAT * 0.5:
+			wh = maxf(gl - 0.1, w - HEAD_DROP)
+	# the ground along it: not too high to carve, nor so low the water floats; nothing in the way
+	s = 0.0
+	while s <= ext:
+		var x := p + u * s
+		var g := _ground(x.x, x.y)
+		var lv := lerpf(w, wh, s / maxf(ext, 0.01))
+		if is_nan(g) or lv - g > HEAD_FLOAT:
+			return "float"
+		if g - lv > HEAD_RISE:
+			return "high"
+		if _vis_lake(x.x, x.y) or (s > 1.0 and _water_at(rivers, sgrid, ri, x)):
+			return "blocked"
+		s += 1.0
+	if _plot_near(world, p, at, HEAD_PLOT):
+		return "plot"
+	# the headwall's top: the ground behind it (the verge), kept low; its stone runs on to the first road texel's middle,
+	# over the terrain's slope from the deepest carved texel up to the verge (it showed as a dark hollow behind the wall)
+	var gb := maxf(_ground(at.x + u.x, at.y + u.y), _ground(at.x + u.x * 2.0, at.y + u.y * 2.0)) - 0.1
+	var xp := p + u * (stop + 0.25)
+	var tp := Vector2(roundf(xp.x / _res), roundf(xp.y / _res)) * _res
+	var back := clampf((tp - p).dot(u) - ext, 0.0, HEAD_DEEP)
+	var D := clampf(0.1 * width + 0.15, 0.35, 0.6)
+	var rv: Dictionary = rivers[ri]
+	var pts: Array = rv["pts"]
+	if ext > 0.05:
+		var pt := [snappedf(at.x, 0.01), snappedf(at.y, 0.01), snappedf(wh, 0.01)]     # (one straight segment: the carve's deep end)
+		if e == 0:
+			pts.push_front(pt)
+		else:
+			pts.append(pt)
+	rv["tips"][e] = TIP_HEAD
+	wh = snappedf(wh, 0.01)
+	heads.append({"at": at, "u": u, "w": wh, "width": width, "top": clampf(gb, wh + HEAD_LOW, wh + HEAD_HIGH),
+		"bot": wh - D - 0.3, "src": ri, "len": ext, "back": back})
+	stats["road_ends"]["m"] += ext
+	return ""
+
+## The route sample nearest p and its distance past the road's edge, and which side of it p lies: [i, gap, side];
+## i = -1 when none is within END_NEAR + the widest half width.
+func _road_nearest(world, p: Vector2) -> Array:
+	var rc: float = WorldData.ROAD_CELL
+	var reach := ceili((END_NEAR + _hw_max) / rc)
+	var cx := floori(p.x / rc)
+	var cz := floori(p.y / rc)
+	var best := -1
+	var bg := INF
+	for dz in range(-reach, reach + 1):
+		for dx in range(-reach, reach + 1):
+			var cell = world._road_grid.get(Vector2i(cx + dx, cz + dz))
+			if cell == null:
+				continue
+			for i in (cell as Array):
+				var b: int = int(i) * 8
+				var gap := p.distance_to(Vector2(world.route[b], world.route[b + 2])) - float(world.route[b + 4])
+				if gap < bg:
+					bg = gap
+					best = int(i)
+	if best < 0:
+		return [-1, INF, 0.0]
+	var side := _route_side(world, p, best, -INF)
+	return [best, bg, side]
+
+## Does p (an end of river ri) lie in or within TIP_JOIN of another water's drawn ribbon?
+func _joins(rivers: Array, sgrid: Dictionary, ri: int, p: Vector2) -> bool:
+	return _water_at(rivers, sgrid, ri, p, TIP_JOIN)
+
+func _water_at(rivers: Array, sgrid: Dictionary, ri: int, p: Vector2, margin := 0.0) -> bool:
+	var lst = sgrid.get(Vector2i(floori(p.x / 16.0), floori(p.y / 16.0)))
+	if lst == null:
+		return false
+	for code: int in lst:
+		var oi := code >> 16
+		if oi == ri:
+			continue
+		var k := code & 0xffff
+		var pts: Array = rivers[oi]["pts"]
+		if k + 1 >= pts.size():
+			continue
+		var a := Vector2(pts[k][0], pts[k][1])
+		var bq := Vector2(pts[k + 1][0], pts[k + 1][1])
+		var hw := float(rivers[oi].get("width", 4.0)) * 0.5 + PAD
+		if Geometry2D.get_closest_point_to_segment(p, a, bq).distance_to(p) <= hw + margin:
+			return true
+	return false
+
+## Is there a house (the builder's or a kit model; not a paving slab), a garden wall or pier within r of the line a-b
+## (the tiles' scenery, read here once a tile)?
+var _plots := {}
+func _plot_near(world, a: Vector2, b: Vector2, r: float) -> bool:
+	var box := Rect2(a, Vector2.ZERO).expand(b).grow(r + 40.0)      # (a house's origin stands up to ~40 m inside its plot)
+	for tj in range(floori(box.position.y / _ts), floori(box.end.y / _ts) + 1):
+		for ti in range(floori(box.position.x / _ts), floori(box.end.x / _ts) + 1):
+			var ij := Vector2i(ti, tj)
+			if not _plots.has(ij):
+				_plots[ij] = _read_plots(world, ij)
+			for f: PackedVector2Array in _plots[ij]:
+				# (f: a footprint's corners; near when the line comes within r of its edge or inside it)
+				if Geometry2D.is_point_in_polygon(a, f) or Geometry2D.is_point_in_polygon(b, f):
+					return true
+				for k in f.size():
+					var pa := f[k]
+					var pb := f[(k + 1) % f.size()]
+					var cp := Geometry2D.get_closest_points_between_segments(a, b, pa, pb)
+					if (cp[0] as Vector2).distance_to(cp[1]) < r:
+						return true
+	return false
+
+## Tile ij's houses, garden walls and piers as footprints (world corners), from its .inst file.
+func _read_plots(world, ij: Vector2i) -> Array:
+	var out: Array = []
+	var path: String = world.tile_path(ij, ".inst")
+	if not FileAccess.file_exists(path):
+		return out
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() < 8:
+		return out
+	var raw := bytes.slice(4).decompress(bytes.decode_u32(0), FileAccess.COMPRESSION_DEFLATE)
+	var org := Vector2(ij.x * _ts, ij.y * _ts)
+	var o := 0
+	var nt := raw.decode_u32(o)
+	o += 4
+	for _t in nt:
+		var nl := raw.decode_u8(o)
+		o += 1
+		var nm := raw.slice(o, o + nl).get_string_from_utf8()
+		o += nl
+		var cnt := raw.decode_u32(o)
+		var stride := raw.decode_u32(o + 4)
+		o += 24
+		var take := stride == 16 and (nm.begins_with("house_") or nm == "garden_wall" or nm == "garden_pier") and \
+				not nm.begins_with("house_roof")
+		if take:
+			var data := raw.slice(o, o + cnt * stride * 4).to_float32_array()
+			for i in cnt:
+				var b := i * 16
+				if (nm == "house_wall" or nm == "house_wall_flat") and absf(data[b + 15] - 0.6) < 0.05:
+					continue      # (a paving slab or porch: scatter.gd WATER_BLANK)
+				var c := Vector2(data[b + 3], data[b + 11]) + org
+				var ax := Vector2(data[b], data[b + 8]) * 0.5
+				var az := Vector2(data[b + 2], data[b + 10]) * 0.5
+				if nm.contains(":"):
+					# (a kit house: its model's box is not known here; a 9 x 9 m house and garden round its origin)
+					ax = ax.normalized() * 4.5
+					az = az.normalized() * 4.5
+				out.append(PackedVector2Array([c - ax - az, c + ax - az, c + ax + az, c - ax + az]))
+		o += cnt * stride * 4
+	return out
 
 ## A line's points ([x, z, y]) cut where it crosses the edge of a visible lake: [{pts, skip}], skip = in the lake. Tested
 ## every `step` m (a river or stream: 4 m, a canal 1 m), each edge then found to within 1/32 of that.
@@ -1873,6 +2184,8 @@ func stamp_all(world) -> void:
 		var cv: Dictionary = carve[pi]
 		var P: PackedVector2Array = cv["P"]
 		var reach := float(cv["hw"]) + CARVE_OUT + _res
+		if int(cv["tip0"]) == TIP_HEAD or int(cv["tip1"]) == TIP_HEAD:
+			reach += (HEAD_CARVE - CARVE_MAX) / CARVE_SLOPE
 		for k in P.size() - 1:
 			var box := Rect2(P[k], Vector2.ZERO).expand(P[k + 1]).grow(reach)
 			for tj in range(floori(box.position.y / _ts), floori(box.end.y / _ts) + 1):
@@ -1927,6 +2240,7 @@ func stamp_all(world) -> void:
 		cs["max"] = maxf(float(cs["max"]), float(mids[i]["cmax"]))
 		cs["steps"] += int(mids[i]["csteps"])
 		cs["strict"] += int(mids[i]["cstrict"])
+		cs["hsteps"] = int(cs.get("hsteps", 0)) + int(mids[i]["chsteps"])
 		cs["us"] += int(mids[i]["cus"])
 		cs["tiles"] += 1 if int(mids[i]["ct"]) > 0 else 0
 	for cv in carve:
@@ -2315,7 +2629,7 @@ func _stamp_tile(ij: Vector2i, segs: Array, nsegs := PackedInt32Array()) -> Dict
 					zone[q] = Z_NONE
 	# (natural channels) the carve, after everything above (it only lowers)
 	var cr := {"q": PackedInt32Array(), "h": PackedFloat32Array(), "z": PackedByteArray(), "max": 0.0, "steps": 0, "strict": 0,
-		"chq": PackedInt32Array(), "chv": PackedFloat32Array(), "us": 0}
+		"hsteps": 0, "chq": PackedInt32Array(), "chv": PackedFloat32Array(), "us": 0}
 	if not nsegs.is_empty():
 		cr = _carve_tile(ij, nsegs, g, ct, h, mark, zone, cnl)
 		var cq: PackedInt32Array = cr["q"]
@@ -2350,7 +2664,7 @@ func _stamp_tile(ij: Vector2i, segs: Array, nsegs := PackedInt32Array()) -> Dict
 				if spts.size() < 40:
 					spts.append(Vector2(ox + i * _res, oz + j * _res))
 	return {"list": list, "h": h, "zone": zone, "cw": cw, "steps": steps, "spts": spts, "ct": (cr["q"] as PackedInt32Array).size(),
-		"cmax": cr["max"], "csteps": cr["steps"], "cstrict": cr["strict"], "chq": cr["chq"], "chv": cr["chv"], "cus": cr["us"]}
+		"cmax": cr["max"], "csteps": cr["steps"], "cstrict": cr["strict"], "chsteps": cr["hsteps"], "chq": cr["chq"], "chv": cr["chv"], "cus": cr["us"]}
 
 ## (natural channels) One tile's carve: every channel segment reaching it (nsegs: [piece, segment, ...]) folded in by
 ## the least height (min only, so order does not matter) on the heights the walled stamp left (h where mark), then
@@ -2427,12 +2741,21 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 		var half: float = cv["half"]
 		var D: float = cv["D"]
 		var r0: float = cv["r0"]
+		var tip0: int = cv["tip0"] if k == 0 else TIP_PLAIN
+		var tip1: int = cv["tip1"] if k == P.size() - 2 else TIP_PLAIN
+		var cmax := CARVE_MAX
 		var out := hw + CARVE_OUT
+		if tip0 == TIP_HEAD or tip1 == TIP_HEAD:
+			cmax = HEAD_CARVE         # (the carried-on line: deeper, its banks easing out further)
+			out += (HEAD_CARVE - CARVE_MAX) / CARVE_SLOPE
 		var box := Rect2(a, Vector2.ZERO).expand(b).grow(out)
 		var lake_near := lake_tile and _lakes.near_box(box)
 		var ln := sqrt(ln2)
 		var k0 := k == 0
 		var k1 := k == P.size() - 2
+		# (V-018) a line's own end: round (its water and bed round past it), or a culvert's headwall (nothing carved
+		# behind it; within HEAD_NEAR of it the carve may come beside a road texel)
+		var hn2 := HEAD_NEAR * HEAD_NEAR
 		var i0 := clampi(ceili((box.position.x - ox) / _res), -pad, per + pad)
 		var i1 := clampi(floori((box.end.x - ox) / _res), -pad, per + pad)
 		var j0 := clampi(ceili((box.position.y - oz) / _res), -pad, per + pad)
@@ -2473,11 +2796,22 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 				if d2 >= out * out:
 					continue
 				var pe := 0.0         # metres past the line's own end
+				var ptip := TIP_PLAIN
 				if k0 and tu < 0.0:
 					pe = -tu * ln
+					ptip = tip0
 				elif k1 and tu > 1.0:
 					pe = (tu - 1.0) * ln
+					ptip = tip1
 				var L := (j + E) * m + i + E
+				if ptip == TIP_HEAD:
+					fl[L] |= 64       # (behind a headwall: the verge's foot as it was)
+					continue
+				var wet := pe <= 0.0 or ptip == TIP_ROUND
+				var hd := (tip0 == TIP_HEAD and apx * apx + apz * apz < hn2) or \
+						(tip1 == TIP_HEAD and (px - b.x) * (px - b.x) + (pz - b.y) * (pz - b.y) < hn2)
+				if hd:
+					fl[L] |= 32       # (its steps to the road's texels and behind the headwall: left to the stone)
 				var inside := i >= 0 and j >= 0 and i <= per and j <= per
 				var q := j * _n + i
 				var gq: float
@@ -2490,10 +2824,10 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 				var d := sqrt(d2)
 				var tg := lerpf(wa, wb, t) - D + CARVE_SLOPE * maxf(0.0, d - r0)
 				# (a texel under the drawn ribbon, short of its square end: in the far-LOD channel ceiling, carved or not)
-				var rib := inside and d < hw and pe <= 0.0
+				var rib := inside and d < hw and wet
 				if gq <= tg + 0.001 and not rib:
 					continue
-				var cut := minf(gq - tg, minf(CARVE_MAX, CARVE_SLOPE * (out - d)))
+				var cut := minf(gq - tg, minf(cmax, CARVE_SLOPE * (out - d)))
 				if cut < 0.001 and not rib:
 					continue
 				if fl[L] & 2 == 0:
@@ -2520,15 +2854,28 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 						never = _vis_lake(px, pz)
 					fl[L] |= 6 if never else 2
 				if fl[L] & 4 != 0:
-					continue
+					if not hd:
+						continue
+					# (by a headwall: beside the road's texels too, never on one; no far-LOD ceiling there)
+					if fl[L] & 8 == 0:
+						var nh := inside and mark[q] == 1 and (cnl[q] == 1 or (zone[q] != Z_NONE and zone[q] != Z_ENV))
+						if not nh:
+							nh = (has_c and ct[q] < g[q] + PIN) if inside else cp[L] < gp[L] + PIN
+						if not nh and lake_near:
+							nh = _vis_lake(px, pz)
+						fl[L] |= 24 if nh else 8
+					if fl[L] & 16 != 0:
+						continue
+					rib = false
 				if rib:
 					if wl[L] == INF:
 						ribs.append(L)
 					wl[L] = minf(wl[L], lerpf(wa, wb, t) - CHAN_DROP)
 				if cut < 0.001:
 					continue
-				if d < half and pe <= 0.0:          # (past the ribbon's square end: bank, not wet bed)
-					fl[L] |= 1
+				if d < half and wet and fl[L] & 4 == 0:
+					fl[L] |= 1        # (past the ribbon's square end: bank, not wet bed; a round end: bed; beside a road
+					                  # texel by a headwall: bank, its mud would spread onto the verge)
 				if gq - cut < hc[L]:
 					if hc[L] == INF:
 						todo.append(L)
@@ -2567,12 +2914,13 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 		var lj := L / m
 		var b0 := bl[L]
 		var v := hc[L]
+		var byh := fl[L] & 32 != 0
 		for o in 4:
 			var L2 := L + o4[o]
 			if L2 < 0 or L2 >= mm or (o < 2 and L2 / m != lj):
 				continue
 			var b2 := bl[L2]
-			if is_nan(b2):
+			if is_nan(b2) or (byh and hc[L2] == INF and (fl[L2] & 64 != 0 or _pin_local(L2, m, E, per, has_c, ct, g, cp, gp))):
 				continue
 			var n2 := hc[L2] if hc[L2] < INF else b2
 			var od := absf(b0 - b2)
@@ -2595,6 +2943,7 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 	var mx := 0.0
 	var steps := 0
 	var strict := 0
+	var hsteps := 0
 	for L in todo:
 		var i := L % m - E
 		var j := L / m - E
@@ -2615,6 +2964,9 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 			var b2 := bl[L2]
 			if is_nan(b2) or (hc[L2] < INF and L2 < L):
 				continue          # (a pair of carved texels counted once)
+			if fl[L] & 32 != 0 and hc[L2] == INF and (fl[L2] & 64 != 0 or _pin_local(L2, m, E, per, has_c, ct, g, cp, gp)):
+				hsteps += 1       # (by a headwall, against the road's texel or one behind it: its stone covers it)
+				continue
 			var n2 := hc[L2] if hc[L2] < INF else b2
 			var od := absf(b0 - b2)
 			var nd := absf(hc[L] - n2)
@@ -2635,8 +2987,19 @@ func _carve_tile(ij: Vector2i, nsegs: PackedInt32Array, g: PackedFloat32Array, c
 			hv = hc[L]
 		chq.append(q)
 		chv.append(maxf(wl[L], hv))
-	return {"q": rq, "h": rh, "z": rz, "max": mx, "steps": steps, "strict": strict, "chq": chq, "chv": chv,
+	return {"q": rq, "h": rh, "z": rz, "max": mx, "steps": steps, "strict": strict, "hsteps": hsteps, "chq": chq, "chv": chv,
 		"us": Time.get_ticks_usec() - t0}
+
+## (_carve_tile) Is the texel at local index L (m wide, E texels round the tile) a road's (its ceiling within PIN of its
+## ground)?
+static func _pin_local(L: int, m: int, E: int, per: int, has_c: bool, ct: PackedFloat32Array, g: PackedFloat32Array,
+		cp: PackedFloat32Array, gp: PackedFloat32Array) -> bool:
+	var i := L % m - E
+	var j := L / m - E
+	if i >= 0 and j >= 0 and i <= per and j <= per:
+		var n := per + 1
+		return has_c and ct[j * n + i] < g[j * n + i] + PIN
+	return not is_nan(gp[L]) and cp[L] < gp[L] + PIN
 
 ## Metres from texel (i, j) to the nearest texel of its tile never edited (a road's, a visible lake's) within FIX_R
 ## texels; INF when none. g, ct: the tile's ground and road ceiling; lk: its visible-lake cache (empty: no lake near).
@@ -2951,12 +3314,15 @@ func log_line() -> String:
 ## (natural channels) The carve's log line.
 func carve_line() -> String:
 	var cs: Dictionary = stats.get("carve", {})
+	var re: Dictionary = stats.get("road_ends", {})
 	if not carve_on:
 		return "STREAMS: channel carve off (--no-stream-carve)"
-	return "STREAMS: natural channels carved: stream %.2f km, river %.2f km (under %.0f m wide); tiles %d, texels %d lowered (at most %.2f m), steps grown by more than %.1f m or past 35 degrees %d, steps over %.1f m where there were none %d, far-LOD channel ceilings %d tiles, line over %.1f m above the ground %.2f km (drawn as before), %.0f ms of worker time" % [
+	return "STREAMS: natural channels carved: stream %.2f km, river %.2f km (under %.0f m wide); tiles %d, texels %d lowered (at most %.2f m), steps grown by more than %.1f m or past 35 degrees %d, steps over %.1f m where there were none %d, far-LOD channel ceilings %d tiles, line over %.1f m above the ground %.2f km (drawn as before), %.0f ms of worker time; ends by the road (V-018): %d carried on %.0f m to a culvert at the verge, free ends rounded %d; by the road but not culverted: heading away %d, by a house or garden %d, ground too high %d, would float %d, something in the way %d, no verge in reach %d; stubs hidden %d; steps to the road's texels behind the headwalls %d" % [
 		float(cs.get("stream", 0.0)), float(cs.get("river", 0.0)), OPEN_W, int(cs.get("tiles", 0)), int(cs.get("texels", 0)),
 		float(cs.get("max", 0.0)), CARVE_STEP, int(cs.get("steps", 0)), CARVE_STEP, int(cs.get("strict", 0)), int(cs.get("chan", 0)),
-		FLOAT_MAX, float(cs.get("high", 0.0)), float(cs.get("us", 0)) / 1000.0]
+		FLOAT_MAX, float(cs.get("high", 0.0)), float(cs.get("us", 0)) / 1000.0, int(re.get("culvert", 0)), float(re.get("m", 0.0)),
+		int(re.get("round", 0)), int(re.get("away", 0)), int(re.get("plot", 0)), int(re.get("high", 0)), int(re.get("float", 0)),
+		int(re.get("blocked", 0)), int(re.get("far", 0)), int(re.get("stub", 0)), int(cs.get("hsteps", 0))]
 
 # ------------------------------------------------------------------------------------------- original tiles
 func _tile_g(ij: Vector2i) -> PackedFloat32Array:

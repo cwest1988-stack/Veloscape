@@ -4,7 +4,8 @@ extends RefCounted
 ## after, so the scatter's worker threads read it freely. x east, z south, world metres.
 ##   Rivers, canals and streams: water.gd draws a flat ribbon width / 2 + PAD each side of the line, at each point's
 ##   surface level. Here each pair of points is a capsule of that half width: a hair wider on the outside of a bend and
-##   round past the ends, so on the safe side.
+##   round past the ends, so on the safe side; (V-018) not past an end at a culvert's headwall by the road (water_banks.gd
+##   TIP_HEAD: the water stops at the stone, and the verge behind it keeps its grass).
 ##   Lakes and the sea: drawn flat at their level inside the outer rings. water.gd draws them over their islands (inner
 ##   rings) too, so an island is dry only where the ground stands above that level: a query given a height y below it
 ##   counts the island as water (c2c s02: trees 0.6 m under the lake on one). A lake has one level over its whole
@@ -73,11 +74,17 @@ func build(data: Dictionary) -> void:
 		var kind := KINDS.find(str(river.get("kind", "river")))
 		if kind < 0:
 			kind = 1
+		var tips: Array = river.get("tips", [0, 0])
 		for k in pts.size() - 1:
 			var p: Array = pts[k]
 			var q: Array = pts[k + 1]
 			var a := Vector2(float(p[0]), float(p[1]))
 			var b := Vector2(float(q[0]), float(q[1]))
+			var ln := a.distance_to(b)
+			if k == 0 and int(tips[0]) == 2 and ln > 0.2:
+				a = a.lerp(b, minf(hw * 0.5, ln - 0.1) / ln)     # (its round end about the headwall's stone)
+			if k == pts.size() - 2 and int(tips[1]) == 2 and ln > 0.2:
+				b = b.lerp(a, minf(hw * 0.5, a.distance_to(b) - 0.1) / a.distance_to(b))
 			var i := seg_a.size()
 			seg_a.append(a)
 			seg_b.append(b)
