@@ -219,6 +219,7 @@ func _save_progression(final_ride: bool) -> void:
 			"distance": ride_coins.eligible_distance,
 			"ascent": _ride_stats.get("ascent", 0),
 			"time": _ride_stats.get("time", 0),
+			"slug": str(world.manifest.get("slug", "")) if jr == null else str(jr.info.get("id", "")),
 		})
 		profile["rides"] = rides
 	if ProgressionProfile.save_profile(profile):
@@ -2580,6 +2581,20 @@ func _write_ride() -> String:
 	var path := Settings.rides_dir().path_join("%s_%s.tcx" % [stamp, slug])
 	return path if recorder.write_tcx(path, world.name if jr == null else str(jr.info.get("name", world.name)), distance) else ""
 
+## (V-023) Put the saved file on the ride's Coffee Shop logbook entry (the last one, if it is this route's and has none),
+## for its FILE button.
+func _log_ride_file(path: String) -> void:
+	var profile := ProgressionProfile.load_profile()
+	var rides: Array = profile.get("rides", [])
+	if rides.is_empty() or not rides[-1] is Dictionary:
+		return
+	var last: Dictionary = rides[-1]
+	var age := Time.get_unix_time_from_system() - Time.get_unix_time_from_datetime_string(str(last.get("date", "")))
+	if str(last.get("file", "")) != "" or str(last.get("name", "")) != world.name or age > 6.0 * 3600.0:
+		return
+	last["file"] = path
+	ProgressionProfile.save_profile(profile)
+
 ## The summary's Save ride button: write the file, then send it to Intervals.icu if that's
 ## switched on (menu > Settings); otherwise the summary's own button does it.
 func _save_ride() -> void:
@@ -2587,6 +2602,8 @@ func _save_ride() -> void:
 		return
 	_ride_file = _write_ride()
 	_ride_unsaved = _ride_file == ""
+	if _ride_file != "":
+		_log_ride_file(_ride_file)
 	if _ride_file != "" and _cp_on:
 		Checkpoint.clear()
 	summary.set_saved(_ride_file)

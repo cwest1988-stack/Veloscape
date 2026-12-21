@@ -341,6 +341,8 @@ func _show_page(name: String) -> void:
 	if osk != null and osk.visible:
 		osk.close()
 	_page = name
+	if name != "segments":
+		_segments_back = ""
 	for k in _pages:
 		(_pages[k] as Control).visible = k == name
 	var full_art_pages := ["city", "routes", "journeys", "top_climbs", "velodrome", "coffee", "progression_store"]
@@ -438,6 +440,9 @@ func open_overlay(page: String) -> void:
 func _back() -> void:
 	if _page == "progression_store" and is_instance_valid(progression_store) and progression_store.go_back():
 		return
+	if _page == "segments" and _segments_back != "":
+		_show_page(_segments_back)
+		return
 	if overlay:
 		overlay = false
 		visible = false
@@ -474,6 +479,7 @@ const CityDestination := preload("res://scripts/city_destination.gd")
 var city_destinations := {}
 var city_wallet: Label
 var selected_velodrome_slug := "velodrome-lee-valley"
+var _segments_back := ""   # (V-023) the page Back returns to from the segment page ("coffee" from its EDIT ON MAP)
 
 func _build_city_destinations() -> void:
 	for key in ["velodrome", "coffee"]:
@@ -503,6 +509,13 @@ func _build_city_destinations() -> void:
 				start_ride.emit(_velodrome_world_dir(slug), workouts[wk_idx], 0.0))
 		panel.climb_requested.connect(func(path: String, start_m: float, end_m: float):
 			start_ride.emit(path, {"isolated_climb_end": end_m}, maxf(0.0, start_m - 1.0) / 1000.0))
+		panel.segment_edit_requested.connect(func(wdir: String):
+			for i in worlds.size():
+				if str(worlds[i].get("dir", "")) == wdir:
+					_select_world(i)
+					_show_page("segments")
+					_segments_back = "coffee"
+					return)
 		city_destinations[key] = panel
 
 func _open_city_destination(destination: String) -> void:
