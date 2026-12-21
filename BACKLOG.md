@@ -508,6 +508,10 @@ These need Chris's choices before they become items. One line each is enough.
 
 ## Done
 
+- 21 Dec 2026 — V-020 Random oncoming cyclists (`690bb04f`, Codex). One animated Classic rider with
+  varied kit and pace on outdoor rides. Checked left and right traffic, loop seams, ring avoidance,
+  open ends and reset with `tools/test_oncoming.gd`. Verified a pass on Sogocycle in chase view.
+
 - 21 Dec 2026 — V-019 Match ride scenery to the pixel art (`9a7ebddf`, Codex). 42 models, 71 shared
   textures. Seasonal foliage, rail bridges, embankments, bank masonry, metalwork and pigeons use the
   pixel grid. `tools/check_scenery.gd` verified 84 near and far meshes before sprite substitution.
