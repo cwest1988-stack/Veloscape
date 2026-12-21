@@ -1,5 +1,5 @@
 extends SceneTree
-## V-014 canal banks on sogocycle-route (headless): the Bridgewater Canal (water.json rivers 1, 4, 7, 8, 9) lifted as one
+## V-014 canal banks on sogocycle-route (headless; its rivers and streams: test_river_banks.gd): the Bridgewater Canal (water.json rivers 1, 4, 7, 8, 9) lifted as one
 ## pound to 24.51 with no step at its joins; its road bridge (world.json bridges[0]) patched to that level with an arch
 ## rise of at least 1.5 m; every 20 m along each lined run the drawn ground (the LOD 0 triangles of the baked heights)
 ## below the water (W - 0.05) and below the coping / strip tops; road texels left exactly as they were (but those next
@@ -51,6 +51,8 @@ func _run() -> void:
 				check(absf(float(q[2]) - 24.51) <= 0.01, "river %d level %.3f is the pound's 24.51" % [src, float(q[2])])
 	check(seen.size() == 5, "pieces 1, 4, 7, 8, 9 all there (%d)" % seen.size())
 	for r in b.runs:
+		if r["kind"] != "canal":
+			continue          # (rivers and streams: test_river_banks.gd)
 		var W: PackedFloat32Array = r["W"]
 		for k in range(1, W.size()):
 			check(absf(W[k] - W[k - 1]) <= 0.01, "no level step along a run (%.3f -> %.3f)" % [W[k - 1], W[k]])
@@ -105,6 +107,8 @@ func _run() -> void:
 	var ns := 0
 	var skipped := 0
 	for r in b.runs:
+		if r["kind"] != "canal":
+			continue
 		var cum: PackedFloat32Array = r["cum"]
 		var rw: float = r["rw"]
 		var s := 10.0

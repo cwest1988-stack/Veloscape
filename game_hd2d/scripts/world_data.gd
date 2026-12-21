@@ -109,7 +109,7 @@ var junction_cols := 7
 var junction_stride := 8                # x, y, z, u, w, dm, um, skirt
 var junction_verts := PackedFloat32Array()
 var junction_marks: Dictionary = {}     # {left: [[s0, s1]...], right: [...], hazard: [...]}
-var _arm_polys: Array = []              # [{s, rect, poly}] each arm's footprint with its verges
+var _arm_polys: Array = []              # [{s, rect, poly, bridged}] each arm's footprint with its verges
 
 # Stone bridges where rivers / wide streams pass under the road (builder water.py):
 # [{s, s0, s1, a, water_y, bed_y, road_y, width, kind}], sorted by s.
@@ -381,7 +381,8 @@ func load_world(world_dir: String) -> bool:
 
 ## (V-014) Square, lined banks (water_banks.gd; Chris, 19 Dec 2026: "can you line river banks and canal banks and make
 ## them more square"): the plan, made once here, or null. Testing: --no-banks (the old water exactly), --no-bank-lift
-## (walls at the builder's levels). Journey sections have none yet (each section's builder levels differ; to come).
+## (walls at the builder's levels), --banks=canal,river,stream (wall only those kinds). Journey sections have none yet
+## (each section's builder levels differ; to come).
 const WaterBanks := preload("res://scripts/water_banks.gd")
 var banks: WaterBanks = null
 ## water.json as the game draws it once banks are planned (canals split at visible lakes, pounds lifted; water.gd, the
@@ -404,10 +405,30 @@ func _load_banks() -> void:
 		print("BANKS: journey section %d: no banks yet (no lift, no stamp, no walls)" % j_index)
 		return
 	on_road(0.0, 0.0)         # the road grid, before anything asks it
+	var kinds: Array = []     # --banks=canal,river,stream: wall only these ([] = all)
+	for a in args:
+		if a.begins_with("--banks="):
+			for k in a.trim_prefix("--banks=").split(",", false):
+				kinds.append(k.strip_edges())
+			if kinds.is_empty():
+				kinds = ["none"]
 	var b := WaterBanks.new()
-	water_data = b.plan(self, raw, not ("--no-bank-lift" in args))
+	b.carve_on = not ("--no-stream-carve" in args)     # (natural channels: the streams' carve, water_banks.gd)
+	water_data = b.plan(self, raw, not ("--no-bank-lift" in args), kinds)
 	if b.runs.is_empty():
 		water_data = {}
+		print("BANKS: no walled water (natural rivers and streams %.2f km, plan %d ms)" % [
+			float(b.stats["natural_km"]["river"]) + float(b.stats["natural_km"]["stream"]), int(b.stats["plan_ms"])])
+		if b.carve.is_empty():
+			print(b.carve_line())
+			return
+		# (the natural channels' carve alone: no walls, the water as the file has it)
+		b.stamp_all(self)
+		b.release()
+		for ij in hi_cache.keys():
+			hi_cache[ij] = b.apply_heights(ij, hi_cache[ij])
+		banks = b
+		print(b.carve_line() + ", stamp %.0f ms" % float(b.stats.get("stamp_ms", 0.0)))
 		return
 	_water_map = WaterMap.new()
 	_water_map.build(water_data)
@@ -418,6 +439,7 @@ func _load_banks() -> void:
 		hi_cache[ij] = b.apply_heights(ij, hi_cache[ij])
 	banks = b
 	print(b.log_line())
+	print(b.carve_line())
 
 ## (V-014) On a bank: the water, coping, towpath or grass edge of a lined river, canal or stream.
 func in_bank(x: float, z: float) -> bool:
@@ -1313,7 +1335,8 @@ func _prepare_arm_polys() -> void:
 		var rect := Rect2(poly[0], Vector2.ZERO)
 		for p in poly:
 			rect = rect.expand(p)
-		_arm_polys.append({"s": float(arm["s"]), "rect": rect.grow(0.5), "poly": poly})
+		_arm_polys.append({"s": float(arm["s"]), "rect": rect.grow(0.5), "poly": poly,
+			"bridged": not (arm.get("bridges", []) as Array).is_empty()})      # (V-014: a stream under it is not culverted)
 
 ## Arm footprints whose junction lies within reach of the route stretch s0..s1.
 func arms_between(s0: float, s1: float) -> Array:

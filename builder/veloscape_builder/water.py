@@ -20,6 +20,22 @@ SMALL_WIDTH = 4.0     # narrower than this (most streams): no water near the roa
 SMALL_CLEAR = 10.0    # ...within this distance of the road edge (no channel carved there either)
 BRIDGE_WING = 4.0     # bridge parapets run on this far past each side of the arch, m
 
+# A stream's channel (and a river's narrower than SMALL_WIDTH; V-014, Chris 20 Dec 2026: "Fix buried streams"). The
+# carve above measured to the nearest of points 4 m apart, with a bed half the mapped width: a chain of pits, and the
+# ribbon the game draws (width / 2 + RIBBON_PAD) lay under its banks on most of every stream. Now measured to the line
+# (its points CHANNEL_STEP apart), relative to the ribbon's level R (the exported level - EXPORT_DROP): a bed D = 0.1 x
+# width + 0.15 (CHANNEL_D) under R out to r0 = width / 2 - 0.5 (at least 0.5), banks rising CHANNEL_SLOPE to the
+# ground, the cut at most CHANNEL_MAX and at most CHANNEL_SLOPE x the metres left to the ribbon's edge + CHANNEL_OUT
+# (so no step between neighbouring texels grows by more than 0.5 m on a 2 m grid). Only ever lowers. The game cuts the
+# same channel as a world loads (water_banks.gd CARVE_*; tests/test_water_channel.py keeps the two the same).
+EXPORT_DROP = 0.3
+RIBBON_PAD = 0.6
+CHANNEL_STEP = 0.5
+CHANNEL_D = (0.1, 0.15, 0.35, 0.6)   # D = clip(a x width + b, lo, hi)
+CHANNEL_SLOPE = 0.25
+CHANNEL_MAX = 1.0
+CHANNEL_OUT = 4.0
+
 # Beaches on open coast (owner, 10 Dec 2026: "Add sandy beach and pier", for the Coast to Coast's finish at Roker).
 # OpenStreetMap's coastline is the HIGH-water line: at Roker it runs along the foot of the promenade and the cliffs, 2-10 m
 # up, and the sand below it lies inside the sea, where the lake bed is carved away under the water. So along open coast
@@ -46,6 +62,56 @@ def _densify(p: np.ndarray, step: float) -> np.ndarray:
     return np.array(out)
 
 
+def _densify_levels(p: np.ndarray, lv: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray]:
+    """A line's points `step` apart at most, with its levels interpolated between them."""
+    out, lo = [p[:1]], [lv[:1]]
+    for k in range(len(p) - 1):
+        L = float(np.hypot(*(p[k + 1] - p[k])))
+        n = max(1, int(np.ceil(L / step)))
+        t = np.arange(1, n + 1) / n
+        out.append(p[k] + (p[k + 1] - p[k]) * t[:, None])
+        lo.append(lv[k] + (lv[k + 1] - lv[k]) * t)
+    return np.concatenate(out), np.concatenate(lo)
+
+
+def channel_cut(H: np.ndarray, d: np.ndarray, R: np.ndarray, width: np.ndarray) -> np.ndarray:
+    """The heights H with a stream's channel cut (CHANNEL_* above): d the distance to its line, R its ribbon's level
+    there, width its mapped width. Pointwise, so tiles cut alone agree at their shared edges."""
+    hw = width * 0.5 + RIBBON_PAD
+    a, b, lo, hi = CHANNEL_D
+    D = np.clip(a * width + b, lo, hi)
+    r0 = np.maximum(0.5, width * 0.5 - 0.5)
+    tg = R - D + CHANNEL_SLOPE * np.maximum(0.0, d - r0)
+    cut = np.minimum(H - tg, np.minimum(CHANNEL_MAX, CHANNEL_SLOPE * (hw + CHANNEL_OUT - d)))
+    return H - np.maximum(cut, 0.0)
+
+
+class Channels:
+    """The narrow waters' lines (points CHANNEL_STEP apart, with their ribbon levels and widths) and their carve."""
+
+    def __init__(self, rivers):
+        rows = []
+        for rv in rivers:
+            p, lv = _densify_levels(np.asarray(rv["pts"], float), np.asarray(rv["level"], float), CHANNEL_STEP)
+            rows.append(np.column_stack([p, lv - EXPORT_DROP, np.full(len(p), float(rv["width"]))]))
+        self.data = np.concatenate(rows) if rows else None
+        self.tree = cKDTree(self.data[:, :2]) if rows else None
+        self.reach = (float(self.data[:, 3].max()) * 0.5 + RIBBON_PAD + CHANNEL_OUT + CHANNEL_STEP) if rows else 0.0
+
+    def carve(self, X, Z, H):
+        if self.tree is None:
+            return H
+        pts = np.column_stack([np.ravel(X), np.ravel(Z)])
+        d, idx = self.tree.query(pts, distance_upper_bound=self.reach, workers=_gpx.KD_WORKERS)
+        ok = np.isfinite(d)
+        if not ok.any():
+            return H
+        rd = self.data[idx[ok]]
+        Hf = np.array(H, float).ravel()
+        Hf[ok] = channel_cut(Hf[ok], d[ok], rd[:, 2], rd[:, 3])
+        return Hf.reshape(np.shape(H))
+
+
 def _seg_hit(p1, p2, q1, q2):
     """Intersection of segments p1-p2 and q1-q2 as (t along p, u along q), or None."""
     d1, d2 = p2 - p1, q2 - q1
@@ -70,6 +136,9 @@ class WaterFeatures:
         self.rivers = []
         self.river_data = None
         self.river_tree = None
+        self.channels = Channels([])
+        self._wide_data = None   # river_data's rivers SMALL_WIDTH and wider, and canals: the old carve's
+        self._wide_tree = None
         self.bridges = []        # stone bridges where rivers / big streams pass under the road
         self._br_tree = None     # river points under bridges: the road embankment isn't filled there
         self._br_hw = None
@@ -130,15 +199,25 @@ class WaterFeatures:
                                 "depth": RIVER_DEPTH[w.kind]})
         if route is not None and self.rivers:
             self._apply_route(route, log)
+        # river_data / river_tree hold every river and stream: bridges, rail spans, track paths and house plots
+        # look water up there. Only the old carve (carve() below) leaves the narrow ones to Channels.
+        narrow, wide = [], []
         for rv in self.rivers:
             p = rv["pts"]
             all_pts.append(np.column_stack([p, rv["level"], np.full(len(p), rv["width"]), np.full(len(p), rv["depth"])]))
+            if rv["width"] < SMALL_WIDTH and rv["kind"] != "canal":
+                narrow.append(rv)         # (their channel: Channels, measured to the line)
+            else:
+                wide.append(all_pts[-1])
+        self.channels = Channels(narrow)
         if all_pts:
             self.river_data = np.concatenate(all_pts)
             self.river_tree = cKDTree(self.river_data[:, :2])
         else:
             self.river_data = None
             self.river_tree = None
+        self._wide_data = np.concatenate(wide) if wide else None
+        self._wide_tree = cKDTree(self._wide_data[:, :2]) if wide else None
         log(f"  Water: {len(self.lakes)} lakes, {len(self.rivers)} rivers/streams")
 
     # ------------------------------------------------------------------
@@ -374,12 +453,12 @@ class WaterFeatures:
             near_lvl = levels[ri, ci]
             band = (~mask) & (dout < 6)
             H = np.where(band, np.maximum(H, near_lvl + 0.25 * (1 - dout / 6)), H)
-        if self.river_tree is not None:
+        if self._wide_tree is not None:
             pts = np.column_stack([X.ravel(), Z.ravel()])
-            d, idx = self.river_tree.query(pts, distance_upper_bound=40.0, workers=_gpx.KD_WORKERS)
+            d, idx = self._wide_tree.query(pts, distance_upper_bound=40.0, workers=_gpx.KD_WORKERS)
             ok = np.isfinite(d)
             if ok.any():
-                rd = self.river_data[idx[ok]]
+                rd = self._wide_data[idx[ok]]
                 dd = d[ok]
                 half = rd[:, 3] / 2
                 level, depth = rd[:, 2], rd[:, 4]
@@ -390,6 +469,7 @@ class WaterFeatures:
                 new = np.minimum(cur, target + (cur - target) * bank)
                 Hf[ok] = new
                 H = Hf.reshape(H.shape)
+        H = self.channels.carve(X, Z, H)
         return H
 
     def export(self, route_tree=None, reach=None):
@@ -407,7 +487,7 @@ class WaterFeatures:
         lakes = [l for l in self.lakes if any(near(np.asarray(r)).any() for r in l["outer"])]
         rivers = []
         for r in self.rivers:
-            pts = np.column_stack([r["pts"], r["level"] - 0.3])
+            pts = np.column_stack([r["pts"], r["level"] - EXPORT_DROP])
             keep = near(pts)
             edges = np.flatnonzero(np.diff(np.r_[0, keep.astype(np.int8), 0]))
             for a, b in zip(edges[::2], edges[1::2]):

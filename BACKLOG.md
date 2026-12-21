@@ -45,6 +45,46 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
 - **Green line across a junction (found in V-014).** On Sogocycle at km 4.64, by the canal bridge, a thin green
   line runs across the road where the side road's surface meets the main road. It is there with `--no-banks` too,
   so it is the road meshes' seam, not the banks.
+- **Culverted stretches show the old stream bed (found in V-014).** Where a stream is culverted (water_banks.gd
+  END_CULVERT), its line past the headwall is left as the builder carved and painted it. Next to the greater water
+  its envelope fills most of it, but between two culverts (Sogocycle, the stream crossing the canal at about
+  (-600, -250)) a short strip of bare mud bed shows with no water on it. Fill the culverted line to the bank beside
+  it and give it grass, or draw nothing there at all.
+- **A telegraph pole in the river (found in V-014).** On climb-bank-road-matlock at km 2.95 a road-prop pole stands in
+  the middle of the river beside the road (with `--no-banks` too). Keep road-prop poles out of the drawn water
+  (`WorldData.in_water`), as V-013 does for buildings and scatter.
+- **Houses kept off a strip that is not drawn (found in V-014).** The builder and game keep buildings 3.2 m (river) and
+  2.9 m (stream) past the drawn edge along the whole of every river and stream (`water_clear.py`, `water_map.gd`
+  CLEAR_RIVER / CLEAR_STREAM), sized for the walls' coping and grass strip. With the banks natural away from the roads
+  there is no strip there any more; the room now holds the bank bushes and fences. Decide whether to keep it.
+- **Bank planting sees only its own tile's scenery (found in V-014).** `bank_planting.gd` counts houses (for the town
+  thinning) and stops fences at walls, hedges, gates and buildings from the tile it plants alone, so a village or hedge
+  just across a tile's edge is not seen. (The ground past the edge is read from the tile there.)
+- **A natural river's mouth inside a walled one's strip (found in V-014).** On climb-bank-road-matlock at the route's
+  start (about (-858, -1555)) two natural rivers meet a walled crossing piece; their first 5-8 m lie inside its water
+  and grass strip, where the strip's ground covers their ribbon for a metre or two.
+- **Streams that end short of the road (found in V-014).** With the streams showing, the ones the builder cut 13 m
+  short of a road now read as short square-ended pools in a field (Sogocycle km 5.8 and 11.2, snake-pass km 18.15),
+  and the carved bed runs half its width past the square end, a little dry hollow. Run the line on to the road's
+  culvert, or round the ribbon's end.
+- **Buried stretches of rivers 4 m and wider (found in V-014).** The load-time channel carve (water_banks.gd
+  `_carve_tile`) takes natural streams and rivers under 4 m wide only. Wider natural rivers keep the builder's carve,
+  and some stretches of them still lie under the ground (trough-of-bowland near km 10.0).
+- **Stream lines deep in the ground (found in V-014).** The carve lowers the ground at most 1 m, so where a stream's
+  line runs more than that into the ground (a cutting, a steep bank; 0.1-0.4 % of the 1 m samples on the four test
+  worlds) its ribbon is still partly hidden.
+- **Stream channels by houses (found in V-014).** The load-time carve lowers the ground up to 1 m beside a stream's
+  line wherever it runs, gardens included: on climb-snake-pass at km 15.52 a 4-point stub (water.json stream 16,
+  ground 0.6-0.9 m over its level) is now a trench about 1 m deep and 12 m wide in a lawn beside a house, ending square
+  3 m behind the pavement. Hide or culvert such stubs by the road, or keep the carve off building plots.
+- **Journey sections get no stream carve (found in V-014).** `world_data.gd _load_banks` returns before the banks for
+  a journey section, so on worlds/c2c the streams stay buried until it is rebuilt with the new builder. The carve is
+  pointwise and needs no section levels, so it could run alone there.
+- **Bank planting under floating streams (found in V-014).** `bank_planting.gd`'s "water shows" test counts ground far
+  under the ribbon as showing, so bushes and fences are planted under the streams that float (snake-pass ~1 km,
+  holme-moss ~0.9 km over 1.5 m up). Leave those out until "River levels far above the ground" is fixed.
+- **A crash on quitting after a screenshot (found in V-014).** One of ten `--screenshot` runs (climb-trough-of-bowland,
+  `--start-km=3.40 --camera=chase`) saved its picture and then exited with a segmentation fault (exit 139).
 
 ## Now
 
@@ -155,6 +195,161 @@ Each item has an ID, an owner, the evidence for it, and a **Done when** line.
   pull showed as a ditch up to 1.7 m deep in front of the strip's skirt. Fixed with a grass apron past each
   strip's edge that follows the ground as it would be without that pull (`water_banks.dry_heights`,
   `bank_mesh._apron`).
+- **Status, 20 Dec:** the canal is committed (951fb245). Rivers and streams are now walled too (uncommitted): stone
+  walls in the field-wall stone, coping per side from the bank (D13), grass strips, and floating parts left as
+  ribbons. Still to do: junctions (streams meeting the canal or a river, headwalls and culverts) and load time (the
+  plan and stamp take ~17 s on climb-trough-of-bowland; meshes 817k triangles there, over the 120k budget).
+- **Status, 20 Dec (junctions):** done, uncommitted. A lesser water (canal > river > stream, then the wider, then the
+  earlier water.json entry) is cut back where any of its section comes within the greater's strip + 1 m, at a side
+  road with no bridge, and where it ends by the road (the builder's cut): a stone headwall with coping and a dark
+  culvert mouth; the greater's walls run on. Two waters both 4 m wide or more meet open: the lesser runs into the
+  greater's water and the walls of both stop round the mouth. Ends on Sogocycle: 16 culverts (3 streams into the
+  canal), trough-of-bowland 66 culverts and 1 open, snake-pass 63 culverts. Still to do: load time and triangles.
+- **Status, 20 Dec (load time):** done, uncommitted. The stamp runs its tiles on the worker threads, each row only over
+  its segment's slab; the plan skips the road-side rule away from roads and side roads, and steps the wall-break and
+  culvert walks over segments nothing comes near; the meshes are made per run on the worker threads, and a stream's
+  apron is coarser (2 m along, 2 across). Plan, stamp and base give exactly the same results as before. Banks time
+  at load (plan + stamp + base + meshes): Sogocycle 1.75 s (was ~6.3 s), matlock 2.5 s, trough-of-bowland 5.3 s (was
+  ~23 s), snake-pass 5.4 s (was ~26 s). Triangles: Sogocycle 165k, snake-pass 580k, trough 631k, at most 22.8k in a
+  tile (was 973k and 39k on snake-pass). Still to do: snake-pass and trough are over the 3 s aim. The plan (~1.8-2 s)
+  and the meshes (~2.7-2.9 s) are the rest; worker threads barely help either (GDScript with many small calls and
+  allocations got about 1.2x on 16 cores, where the stamp's plain loops got 6-8x). Next steps: fold more of the
+  plan's walks into plain loops, and merge near-straight stretches in the mesh (spec 5.4.1).
+- **Status, 20 Dec (checker's fixes):** done, uncommitted. New cliffs: the envelope now changes the ground at most
+  0.6 m per metre left to where it stops (REACH across, 16 m past a cut, culvert or open end, the end of a clipped
+  end's reach), near a road's or a visible lake's texels at most 0.6 m per metre from them, and a last pass relaxes
+  its texels against their neighbours; behind a culvert's headwall the old bed is filled up towards the strip. A
+  river or stream sunk in a gorge or perched on a valley side (the envelope would still move the ground over 3 m where
+  it eases out, or beside the road) is "steep": unwalled, its old ribbon, like a floating one. New steps over 3 m
+  (the stamp now counts them): trough-of-bowland 1573 → 15, snake-pass 588 → 1, holme-moss 692 → 31, horseshoe
+  651 → 78, matlock 140 → 10, Sogocycle 0. Steep-skipped: trough 1.4 km, curbar 0.6 km, others 0-0.25 km. Also:
+  the coping slope limit is on the road-side rule's raise for rivers and streams (snake-pass's 49 m wall is gone);
+  junction ends are walked again after trimming (matlock and curbar pass); two streams meeting at a confluence are no
+  longer one run folded through it; `--banks=` no longer hides the ribbons of kinds it leaves unwalled; pieces under
+  40 m between two culverts are culverted too; free river and stream ends get a headwall, and every headwall a grass
+  deck 2.2 m deep at the strip's height behind it (its stone stood ~1 m proud of the dip there); river and stream
+  coping is darker (the wall shader takes the vertex tint as linear: 0.45 of the stone tint now); Christmas trees and plantations keep off the banks (`hd_forestry.gd`). Still to do: load time is worse, not
+  better: snake-pass 6.1 s and trough 6.3-6.6 s (plan 2.4-2.7 s, stamp ~0.55 s, base ~0.2 s, meshes 2.8-3.0 s) against
+  the 3 s aim; and two places by roads keep a new step over 5 m (matlock's 22 m river piece between two lake parts
+  under its road bridge, 6.8 m; a culvert on curbar-edge, 5.0 m).
+- **Status, 20 Dec (natural banks):** Chris rode the walled rivers and turned them down: "keep the sides natural, maybe
+  add bushes and fences at the edges, and only add sides when they go under the road". Uncommitted, on top of the
+  walled version: rivers and streams are now their old ribbon in the builder's channel (no walls, strips or ground
+  edits), walled only where they go under a road or side road (the stone walls and coping, max(6 m, width) past the
+  road, ending in a flat cap into the natural bank), where a stream meets the canal (its culvert stays), and 4.5 m
+  before an end the builder cut by the road where the line heads into it (a culvert headwall). A narrow stream (under
+  3 m) under the road with no bridge is culverted both sides. Canals are unchanged. Crossings walled: Sogocycle 10
+  stream pieces (66 m), trough-of-bowland 4 river (142 m) and 16 stream (72 m), snake-pass 4 stream (18 m), matlock 14
+  river (758 m). Banks at load (plan + stamp + base + meshes, GUI, with a game running beside): Sogocycle ~1.9 s
+  against ~1.7 s canal-only, trough ~0.6 s, snake-pass ~0.43 s, holme-moss ~0.5 s, matlock ~0.95 s (over the aim of
+  canal-only + 0.6 s; ~150 ms of each mesh time is one-off material set-up; matlock re-measured after the checker's
+  fixes below: ~0.25 s). Still to do: bushes and fences along the natural banks (stage 2).
+- **Status, 20 Dec (bank planting):** done, uncommitted. Along both banks of every natural river and stream stretch
+  (`bank_planting.gd`, added to each tile's builder scenery as Scatter reads it on its worker thread, so nothing new to
+  draw): clumps of the builder's bush 0.5-2.5 m back from the drawn water's edge (rivers a slot every 9 m, 65%
+  planted, 2-3 bushes 1.4-3 m tall; streams every 14 m, 50%, 1-3 bushes 0.9-2.1 m; on the moor smaller scrub, 40% of it
+  gorse; fewer in woods, parks and villages, none with 8 or more houses within ~48 m), and stock fences 2.65-3.85 m
+  out (hd_wire.gd's post-and-wire, one block in five post-and-rail) along pasture and field banks only, in 15 m blocks,
+  62% fenced, a bank fenced at all over 75% of 180 m stretches, runs of three pieces or more. Nothing on the road or
+  its verge (3 m past the half width), side roads, the lined banks, any water (and fences 1.6 m clear of any water's
+  edge), buildings or drives; fences stop 1.5 m short of the builder's walls, hedges and fences and 4 m short of gates
+  and stiles. Seeded by the stretch and its place along it, so a tile always looks the same. Whole worlds (headless
+  test): Sogocycle 676 bushes, 2.8 km of fence; snake-pass 1879 bushes, 753 gorse, 3.3 km of fence; trough-of-bowland
+  7801 bushes, 168 gorse, 20.5 km; matlock 3176 bushes, 8.3 km; holme-moss 1690 bushes, 548 gorse, 1.75 km. Load:
+  the set-up is 3-24 ms in "scatter + line"; the rest runs on the scatter workers (up to ~80 ms a tile on one thread).
+  `--no-bank-planting` turns it off, and `--no-banks` too. Forestry also keeps 1.2 m off natural ribbons. Test:
+  `tests/test_bank_planting.gd`. Still to do: Chris to ride it; the frame rate was not measured (MultiMesh rows like
+  the builder's own bushes and fences); a fence near a tile's edge is only checked against its own tile's walls and
+  hedges; tracks the map has but the game does not draw are not known, so a fence may cross one.
+- **Status, 20 Dec (checker's fixes to the natural banks):** done, uncommitted. The checker found the walled pieces
+  too long and in the wrong places, and planting along water nobody can see. Now:
+  - A river or stream is walled from where its line goes under the road or a side road to where it leaves it,
+    CROSS_EXT (6 m) past that, plus at most twice its half width where only a face is still on the road (a skewed
+    crossing). Matlock's runs of 72-117 m alongside the road are 20-71 m now.
+  - A line on the road that comes off it on the side it went on is the map's line astray along the road (matlock's
+    Derwent beside the A6), not a crossing: natural (6 stretches on matlock).
+  - The ends the builder cut 13 m short of the road stay natural: no culvert headwalls standing alone in fields and
+    gardens 10-15 m from the road, and with them the green decks on the moor go. Culverts are left only where a
+    stream meets the canal (Sogocycle, 3) and under a road or side road with no bridge.
+  - A river's stretch under 40 m between two visible lakes stays natural (matlock's piece under its road bridge, with
+    its 6.8 m step: matlock now has no new step over 3 m).
+  - Past a walled piece's end the envelope no longer raises the ground over a natural ribbon (matlock km 2.95 buried
+    its river beside the road). Natural ribbon newly buried by edits: trough 24 → 0 m, matlock 24 → 0 m.
+  - Planting only where the water shows (the ground at the line at least 0.1 m under the ribbon at 4 of 5 points along
+    the slot or 15 m block), no bushes in a roadside crop field (fences only there), each bush set back by its crown
+    from the water's edge and the walled pieces' coping, and the ground past a tile's edge read from the tile there.
+    Most natural streams lie under the ground (the Inbox item), so planting falls: Sogocycle 5 bushes and 46 m of
+    fence (was 676 and 2.8 km), snake-pass 171 bushes and gorse (was 2632), trough-of-bowland 5484 and 11.6 km (was
+    7969 and 20.5 km), matlock 2297 and 5.8 km, holme-moss 550 and 0.7 km.
+  - Crossings walled: Sogocycle 5 stream pieces (44 m, all at the canal), trough-of-bowland 4 river (110 m),
+    snake-pass none (its streams are all cut short of the road), matlock 10 river (348 m), holme-moss 2 river (67 m).
+  - Tests: test_river_banks checks each walled piece's length against its stretch on the road, that every culvert
+    stands by a road, side road or canal, and runs on matlock and holme-moss too; test_bank_planting checks crowns,
+    crop fields and that the planting stands by water that shows.
+  Still to do: Chris to ride it; the buried natural streams (Inbox) are now the main thing between him and the bushes
+  and fences he asked for.
+- **Status, 20 Dec (buried streams; Chris: "Fix buried streams"):** done, uncommitted. The builder cut a stream's
+  channel to the nearest of its points 4 m apart, half its width wide, so a stream was a chain of round pits and its
+  drawn ribbon lay under the ground beside them on most of its length. Now:
+  - As a world loads (water_banks.gd `_carve_tile`, on the stamp's worker threads) the ground along every natural
+    stream, and river under 4 m wide, is lowered, never raised: a bed 0.1 x width + 0.15 m (0.35-0.6) under the
+    ribbon out to width / 2 - 0.5 m, banks rising 0.25 m per m to the ground, the cut at most 1 m and at most 0.25 x
+    the metres left to the ribbon's edge + 4 m. Then relaxed so no step between neighbouring texels grows by more
+    than 0.5 m or past 35 degrees, worked 4 texels past each tile's edge so the two tiles agree. Not within 2 texels of
+    a road texel, in a visible lake, or on a canal's stamp or a walled run's water, coping or strip. Ribbon heights
+    are unchanged. The bed is painted as the water bed, and the banks lose crop-field soil and most rock paint.
+  - Drawn ground at the line at least 0.1 m under the ribbon (1 m samples, LOD 0): Sogocycle 16 → 99.2 %,
+    trough-of-bowland 25 → 99.7 %, snake-pass 26 → 100 %, matlock 19 → 99.1 %. Ribbon area showing: 17 → 98.7 %,
+    27 → 99.2 %, 29 → 99.7 %, 17 → 97.6 %. Texels lowered: 15.5k, 42.9k, 92.6k, 11.5k; the deepest cut is 1 m.
+  - The builder (water.py `Channels`) cuts the same channel, measured to the line (points 0.5 m apart); an offline
+    Rookhope Lane build: line above the ribbon 52 → 2 %, ribbon area showing 32 → 97 %.
+  - Crop cards keep off a river's or stream's bank strip (its clearance, where the bushes and fences go), and no grass
+    or crop card stands near enough to a ribbon's edge to lean over it (hd_grass.gd, `WaterMap.ribbon_near`). The
+    roadside plants (ground_cover.gd) keep out of the water. Streams and narrow rivers get a darker, more opaque
+    water with less foam (water.gdshader min_depth / foam_k / alpha_min; lakes, rivers and the canal unchanged).
+  - `--no-stream-carve` turns the carve off; the load prints a `STREAMS:` line. snake-pass, with no walled water,
+    now has banks (the carve alone). Load: the carve runs on the stamp's workers (0.3-1.6 s of worker time); the
+    stamp grows by 30-130 ms (snake-pass, which had none, 210-250 ms).
+  - Bank planting comes back with the water (test_bank_planting): Sogocycle 646 bushes, 8 gorse, 2.7 km of fence
+    (was 5 and 46 m); snake-pass 1876 bushes, 775 gorse, 2.7 km (was 171 in all); trough-of-bowland 7267 bushes,
+    129 gorse, 20.5 km (was 5484 and 11.6 km).
+  - Tests: new `tests/test_stream_carve.gd` (the line and ribbon on every natural stream, every carved texel: never
+    raised, off the roads, lakes and walled zones, no grown step) and `builder/tests/test_water_channel.py`.
+  Still to do: Chris to ride it. Stretches whose line lies more than 1 m into the ground (0.1-0.4 % of samples) stay
+  partly hidden; a stream along a hillside keeps its low bank as it is.
+- **Status, 21 Dec (checker's fixes to the buried streams):** done, uncommitted. The checker found:
+  - The builder took streams under 4 m wide out of `river_data` / `river_tree`, where side-road bridges, rail spans,
+    track paths and house plots look water up: an offline Rookhope Lane build lost its side-road bridge over a stream
+    and moved its church across the road. Now every water stays there and only the old carve leaves the narrow ones
+    to `Channels` (water.py `_wide_tree`); the rebuild has the bridge back ("Side-road bridges: 1 over water") and the
+    church where it was (km 4.78 L, 68 m up). One cottage plot 12.5 m from a 2.5 m stream is still turned down as
+    "steep" (its corner is on the new channel's bank). New builder test `test_streams_still_found_as_water`.
+  - Far off the channels broke into dashes: the terrain's coarser LODs (a vertex every 4 or 8 m) sampled past them.
+    Each carved tile now has a channel ceiling (the ribbon's level - 0.15 m at the texels under it, or the carved
+    ground where that is higher), and terrain.gdshader takes the lowest within +-chan_k texels where vertices are 2
+    texels apart or more (before the canopy's raise; at LOD 0 nothing changes). Line at least 0.1 m under its
+    ribbon, vertex every 4 m / 8 m: Sogocycle 79 / 33 % -> 99.9 / 100 %, trough 86 / 41 -> 100 / 100, snake 86 / 41
+    -> 100 / 100, matlock 84 / 38 -> 100 / 100, holme 90 / 50 -> 100 / 100 (test_stream_carve now measures it).
+  - Tall rapeseed on the near bank hid half a stream from the drone (Sogocycle km 5.76, trough km 17.33). A crop
+    card now keeps 1.75 x its height and half its width further from the bank strip (hd_grass.gd CROP_SHADE): the
+    whole ribbon shows, in a grass margin.
+  - A brown rim round square ends and along the edges (the bed's full mud paint, spread by the filtered and
+    mipmapped weights): the bed now takes a little mud (BED_MUD 80 of 255); Sogocycle km 11.24 and 3.66 are grass.
+  - A dark straight bar where a stream met a wider river or a lake (trough km 13.21): a stream's ribbon now stops at
+    the wider water's edge and fades to its look over its last 8 m (water.gd `_clip_wide`, water.gdshader fade_on).
+  - Streams whose line floats more than 1.5 m over the ground at most of their points (the builder's levels) are
+    drawn with the river water as before, not the dark stream water (snake 1.06 km, holme 0.87 km, trough 0.05 km).
+  - The STREAMS line now says "steps grown by more than 0.5 m or past 35 degrees" (0 everywhere) and also counts
+    steps over 0.5 m where there were none (Sogocycle 593, trough 5373, snake 14220, matlock 1093, holme 9206; all
+    within 35 degrees, at most 1 m). The rule taken: a bank may slope up to 35 degrees, so a 0.5-1.0 m step between
+    2 m texels on a hillside bank is allowed; capping every step at 0.5 m flattened the channel on hillsides.
+  - Not a fault: the 109 texels of walled envelope the carve lowers on Sogocycle are a walled stream crossing's
+    (by (-604, -1428), its ends cut, the stream going on natural), not the canal's; the canal is unchanged.
+  Still to do: Chris to ride it; the frame rate with the new planting was not measured.
+- **Status, 21 Dec (committed):** the natural banks, bank planting and stream channels are committed on branch
+  `water/banks`, on top of the canal (951fb245). A final check reran every test, the Sogocycle ride and an offline
+  Rookhope Lane build. V-013 and V-014 move to Done when the branch is merged into main; main has moved on since
+  (V-015, V-016), so the merge comes first.
 
 ## Next
 

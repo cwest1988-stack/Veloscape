@@ -8,11 +8,22 @@ uniform sampler2D depth_texture : hint_depth_texture, filter_linear_mipmap;
 uniform vec3 shallow_color : source_color = vec3(0.16, 0.24, 0.22);
 uniform vec3 deep_color : source_color = vec3(0.03, 0.07, 0.09);
 uniform float flow_speed = 0.0;   // rivers flow along UV.y
+// (V-014) a small stream in its shallow channel (water.gd stream_mat): read as at least min_depth deep, so it is water's
+// colour, not the pale shallows; less foam, more opaque. The defaults leave lakes, rivers and the canal as they were.
+uniform float min_depth = 0.0;
+uniform float foam_k = 1.0;
+uniform float alpha_min = 0.55;
+// ... and where it runs into a wider river (water.gd: UV.x 0 -> 1 over its last FADE_LEN m) it fades to that river's
+// look, fade_color its shallows, so no line where the two meet.
+uniform bool fade_on = false;
+uniform vec3 fade_color : source_color = vec3(0.22, 0.27, 0.22);
 
 varying vec3 v_world;
+varying float v_fade;
 
 void vertex() {
 	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_fade = fade_on ? clamp(UV.x, 0.0, 1.0) : 0.0;
 }
 
 void fragment() {
@@ -41,14 +52,14 @@ void fragment() {
 	vec4 view = INV_PROJECTION_MATRIX * ndc;
 	view.xyz /= view.w;
 	float water_depth = clamp(-view.z - (-VERTEX.z), 0.0, 50.0);
-	float dt = 1.0 - exp(-water_depth * 0.35);
-	ALBEDO = mix(shallow_color, deep_color, dt);
-	ALPHA = clamp(0.55 + dt * 0.45, 0.0, 0.97);
+	float dt = 1.0 - exp(-max(water_depth, min_depth * (1.0 - v_fade)) * 0.35);
+	ALBEDO = mix(mix(shallow_color, fade_color, v_fade), deep_color, dt);
+	ALPHA = clamp(max(mix(alpha_min, 0.55, v_fade), 0.55 + dt * 0.45), 0.0, 0.97);
 	ROUGHNESS = 0.06;
 	METALLIC = 0.0;
 	SPECULAR = 0.65;
 	// Foam line at the shore.
 	float foam = (1.0 - smoothstep(0.0, 0.35, water_depth)) * smoothstep(0.4, 0.7, h3);
-	ALBEDO = mix(ALBEDO, vec3(0.8), foam * 0.5);
+	ALBEDO = mix(ALBEDO, vec3(0.8), foam * 0.5 * mix(foam_k, 1.0, v_fade));
 	EMISSION += reveal_color.rgb * rv_m.y;
 }

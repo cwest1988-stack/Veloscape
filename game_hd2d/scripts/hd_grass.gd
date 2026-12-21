@@ -22,6 +22,7 @@ static var NO_WILD := OS.get_cmdline_user_args().has("--no-wildflowers")
 const GrassShader := preload("res://shaders/hd_grass.gdshader")
 const JB := preload("res://scripts/junction_box.gd")
 const PPM := 32.0
+const CROP_SHADE := 1.75      # (V-014) a crop card's height x this: the ground it hides behind it from 30 degrees up
 const CHUNK := 16.0
 const STEP := 1.0            # m between stations along the road (heights / checks per station)
 static var NEAR := 100.0  # owner, 30 Nov 2026: the swap band still showed at 48 m, "make it even further away" (was 48)
@@ -836,6 +837,7 @@ func _station(d: float) -> void:
 	var right := flat.cross(Vector3.UP).normalized()
 	var hw: float = pose["half_width"]
 	var base: Vector3 = pose["pos"]
+	var wmc := world.water_map()
 	var arms := world.arms_between(d - 1.0, d + STEP + 1.0)
 	# junction boxes whose circle this station's cards could reach (a crop field runs out to CROP_MAX_END)
 	var bnear := JB.cover_near(world, Vector2(base.x, base.z), hw + CROP_MAX_END + 2.0)
@@ -942,6 +944,19 @@ func _station(d: float) -> void:
 					elif SWAP_DRAWN.has(nm) and wild.has(SWAP_DRAWN[nm]):
 						var vs: Array = wild[SWAP_DRAWN[nm]]
 						nm = vs[rng.randi() % vs.size()]
+				# (V-014) no crop in a river's or stream's bank strip (its clearance past the drawn edge, where the banks'
+				# bushes and fences go), nor so near it that the card, turned to the camera, hides the water behind it:
+				# CROP_SHADE x its height (seen from 30 degrees up, the drone's view) and half its width further out (tall
+				# rapeseed hid half a stream at Sogocycle km 5.76). Field grass and its flowers there: a field margin
+				if is_crop:
+					var cc: Array = cells.get(nm, [])
+					var reach := 0.0
+					if not cc.is_empty():
+						var cpm: float = float(cc[4]) if cc.size() > 4 else PPM
+						reach = (float(cc[3]) * CROP_SHADE + float(cc[2]) * 0.5 * (1.45 if e > FIELD_END else 1.0)) * 1.15 / cpm
+					if wmc.ribbon_near(base.x + right.x * sd * (hw + e) + flat.x * along,
+							base.z + right.z * sd * (hw + e) + flat.z * along, reach, true) >= 0:
+						nm = _pick(rng, e, true)
 				var cell: Array = cells.get(nm, [])
 				if cell.is_empty():
 					continue
@@ -1004,8 +1019,9 @@ func _station(d: float) -> void:
 							break
 					if hit:
 						continue
-				# nothing grows on the water (9 Dec 2026, Coast to Coast: a sunflower field ran out into the sea at Roker)
-				if world.in_water(p.x, p.z):
+				# nothing grows on the water (9 Dec 2026, Coast to Coast: a sunflower field ran out into the sea at Roker),
+				# nor (V-014) so near a ribbon's edge that the card, turned to the camera, hangs over it
+				if world.in_water(p.x, p.z) or wmc.ribbon_near(p.x, p.z, cw * 0.5) >= 0:
 					continue
 				# Each card stands on the real ground under it (the tile heights at its own point), or on the
 				# ribbon's verge where the ribbon is there and higher (verge, falling fold, bank). It used to be

@@ -386,6 +386,16 @@ func _clear_spot(world: WorldData, arms: Array, x: float, z: float, road_m: floa
 		return false
 	if world.in_water(x, z):          # (9 Dec 2026: the sea and lakes, from the land-cover map)
 		return false
+	# (V-014) nor on a lined bank's water, walls, coping or strip, nor so near one that the tree stands over it
+	if world.banks != null:
+		for o in [Vector2.ZERO, Vector2(1.5, 0.0), Vector2(-1.5, 0.0), Vector2(0.0, 1.5), Vector2(0.0, -1.5)]:
+			if world.in_bank(x + o.x, z + o.y):
+				return false
+	# (V-014) nor at a natural river's or stream's very edge, its trunk over the ribbon
+	var wm := world.water_map()
+	for o in [Vector2(1.2, 0.0), Vector2(-1.2, 0.0), Vector2(0.0, 1.2), Vector2(0.0, -1.2)]:
+		if wm.in_ribbon(x + o.x, z + o.y):
+			return false
 	return true
 
 func _build_plantations(world: WorldData) -> void:

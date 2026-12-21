@@ -53,6 +53,10 @@ var _water_dropped := {}
 # (V-014) The reshaped banks (water_banks.gd): what stands on them is left out or stood on the new ground as each tile is
 # read (_on_banks). _bank_ctx: bank_context, made in setup, read-only after.
 var _bank_ctx := {}
+# (V-014) Bushes and fences along the natural river and stream banks (bank_planting.gd), added as each tile is read.
+const BankPlanting := preload("res://scripts/bank_planting.gd")
+var _plant_ctx := {}
+var _planted := {}
 var _water_tiles := 0
 var _water_logged := false
 
@@ -65,6 +69,11 @@ func setup(w: WorldData, l: MeshLib, p: Dictionary) -> void:
 	complex_buildings = b if typeof(b) == TYPE_DICTIONARY else {}
 	_water_ctx = water_context(world, lib)
 	_bank_ctx = bank_context(world)
+	var tp := Time.get_ticks_usec()
+	_plant_ctx = BankPlanting.context(world, _water_ctx.get("rects", {}))
+	if not _plant_ctx.is_empty():
+		print("Bank planting (V-014): context %.0f ms" % ((Time.get_ticks_usec() - tp) / 1000.0))
+	_planted = {}
 	_water_dropped = {}
 	_water_tiles = 0
 	_water_logged = false
@@ -250,6 +259,12 @@ func _collect_reads(cam: Vector3) -> void:
 			var wd: Dictionary = rd["out"]["water_dropped"]
 			for t in wd:
 				_water_dropped[t] = int(_water_dropped.get(t, 0)) + int(wd[t])
+		if rd["out"].has("planted"):
+			var pl: Dictionary = rd["out"]["planted"]
+			if pl.size() > 1:
+				_planted["tiles"] = int(_planted.get("tiles", 0)) + 1
+			for t in pl:
+				_planted[t] = _planted.get(t, 0) + pl[t]
 		var hedge_bufs := {}
 		for ent in rd["out"].get("types", []):
 			var tname: String = ent[0]
@@ -349,13 +364,14 @@ func _load_tile(ij: Vector2i, ahead := false) -> void:
 	tiles[ij] = {"node": node, "cells": cells, "ready": false}
 	var out := {}
 	_reads[ij] = {"task": WorkerThreadPool.add_task(_read_tile.bind(world.tile_path(ij, ".inst"), out, _water_ctx,
-		Vector2(node.position.x, node.position.z), _bank_ctx)), "out": out, "node": node}
+		Vector2(node.position.x, node.position.z), _bank_ctx, _plant_ctx)), "out": out, "node": node}
 
 ## Worker thread: read and unpack a tile's .inst file into out["types"] = [[name, per-cell buffers (4),
 ## per-cell counts (4), the whole buffer], ...]. Only file and packed-array work: no nodes.
 ## water: water_context (V-013; {} = keep everything), org: the tile's corner (x, z). What it leaves out of the water:
 ## out["water_dropped"] = type -> count.
-static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector2.ZERO, banks := {}) -> void:
+## plant: BankPlanting.context ({} = none): the natural banks' bushes and fences added (out["planted"] = type -> count).
+static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector2.ZERO, banks := {}, plant := {}) -> void:
 	var read: Array = []
 	if FileAccess.file_exists(path):
 		var bytes := FileAccess.get_file_as_bytes(path)
@@ -381,6 +397,9 @@ static func _read_tile(path: String, out: Dictionary, water := {}, org := Vector
 		var gone := {}
 		_on_banks(read, banks, org, path, gone)
 		out["bank_dropped"] = gone
+	if not plant.is_empty():
+		var ts := float(plant["tile"])
+		out["planted"] = BankPlanting.plant(plant, Vector2i(roundi(org.x / ts), roundi(org.y / ts)), org, read)
 	var types: Array = []
 	for r in read:
 		var cell_counts: Array = r[1]
@@ -747,6 +766,11 @@ func _log_water() -> void:
 	var parts: Array = names.map(func(t): return "%s %d" % [t, by[t]])
 	print("Water (V-013): left out of the drawn water in the first %d tiles: %s" % [_water_tiles,
 		", ".join(parts) if not parts.is_empty() else "nothing"])
+	if not _plant_ctx.is_empty():
+		print("Bank planting (V-014): natural river %.2f km, stream %.2f km; in the first %d tiles (%d planted): bush %d, gorse %d, wire fence %d, rail %d (%.0f m of fence); worker %.0f ms" % [
+			float(_plant_ctx["km"]["river"]), float(_plant_ctx["km"]["stream"]), _water_tiles, int(_planted.get("tiles", 0)),
+			int(_planted.get("bush", 0)), int(_planted.get("gorse", 0)), int(_planted.get("wire_fence", 0)), int(_planted.get("fence_rail", 0)),
+			float(_planted.get("fence_m", 0.0)), float(_planted.get("us", 0)) / 1000.0])
 
 static var _skip: Dictionary = {}
 static var _skip_read := false

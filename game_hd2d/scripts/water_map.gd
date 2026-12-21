@@ -20,10 +20,12 @@ const PAD := 0.6
 ## Clearance kept between a building and the drawn water edge, by kind: the flat strip that V-014's bank walls will have
 ## behind them (the towpath on a canal, the bank top on a river or stream; 0.5 m round lakes, for channel-like ones). The
 ## builder keeps the same numbers (builder/veloscape_builder/water_clear.py; its test checks they match).
-## (V-014) canal 3.6: its coping, towpath and grass verge (water_banks.gd KINDS sout)
+## (V-014) canal 3.6: its coping, towpath and grass edge (water_banks.gd KINDS sout); river 3.2 and stream 2.9: the
+## coping and grass strip of their walls where they go under a road, kept along their natural banks too (the room for
+## bank_planting.gd's bushes and fences)
 const CLEAR_CANAL := 3.6
-const CLEAR_RIVER := 1.5
-const CLEAR_STREAM := 1.0
+const CLEAR_RIVER := 3.2
+const CLEAR_STREAM := 2.9
 const CLEAR_LAKE := 0.5
 const KINDS := ["canal", "river", "stream"]                 # ribbon kind codes 0..2 (anything else counts as a river)
 const CLEAR_BY_KIND := [CLEAR_CANAL, CLEAR_RIVER, CLEAR_STREAM]
@@ -312,6 +314,47 @@ func in_ribbon(x: float, z: float, y := NAN) -> bool:
 	var p := Vector2(x, z)
 	var c := _cell(p)
 	return _any.has(c) and not is_nan(_ribbon_level(p, c, y))
+
+## (V-014 natural channels) The kind code (KINDS) of a drawn river, canal or stream ribbon within `margin` of (x, z) past
+## its drawn edge (+ its kind's bank clearance, CLEAR_*, when `clearance`), or -1 (lakes left out). hd_grass.gd: no card
+## leaning over the water, no crop in a bank's strip.
+func ribbon_near(x: float, z: float, margin: float, clearance := false) -> int:
+	var p := Vector2(x, z)
+	var reach := margin + (CLEAR_MAX if clearance else 0.0)
+	var c0 := _cell(p - Vector2(reach, reach))
+	var c1 := _cell(p + Vector2(reach, reach))
+	for cz in range(c0.y, c1.y + 1):
+		for cx in range(c0.x, c1.x + 1):
+			var segs = _segs.get(Vector2i(cx, cz))
+			if segs == null:
+				continue
+			for i: int in segs:
+				var need := seg_hw[i] + margin + (float(CLEAR_BY_KIND[seg_kind[i]]) if clearance else 0.0)
+				var a := seg_a[i]
+				var ab := seg_b[i] - a
+				var l2 := ab.length_squared()
+				var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0) if l2 > 0.0 else 0.0
+				if p.distance_squared_to(a + ab * t) <= need * need:
+					return seg_kind[i]
+	return -1
+
+## (V-014) Is (x, z) on a drawn ribbon at least hw_min half wide (a river's or canal's; lakes left out)? water.gd: a
+## stream's ribbon ends at a wider water's, not drawn across it.
+func in_wide(x: float, z: float, hw_min: float) -> bool:
+	var p := Vector2(x, z)
+	var segs = _segs.get(_cell(p))
+	if segs == null:
+		return false
+	for i: int in segs:
+		if seg_hw[i] < hw_min:
+			continue
+		var a := seg_a[i]
+		var ab := seg_b[i] - a
+		var l2 := ab.length_squared()
+		var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0) if l2 > 0.0 else 0.0
+		if p.distance_squared_to(a + ab * t) <= seg_hw[i] * seg_hw[i]:
+			return true
+	return false
 
 ## Signed distance to the drawn water's edge: > 0 outside (to the nearest water), < 0 inside (to the nearest bank);
 ## `reach` when no water is that near.

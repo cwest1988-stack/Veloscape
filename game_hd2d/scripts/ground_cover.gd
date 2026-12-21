@@ -373,7 +373,8 @@ func _chunk_cover(s0: float, s1: float) -> Dictionary:
 				var se := season
 				var in_season: bool = not plant_flowers[kind] or (se <= 2.55 and se >= 0.25)
 				if in_season and (arms.is_empty() or not world.on_arms(arms, p2.x, p2.z)) and not world.on_road(p2.x, p2.z, 0.8) 						and not (paved and u2 < hw + 2.7) \
-						and not world.on_turnaround(p2.x, p2.z, 1.0) and not is_nan(p2.y) and _box_clear(p2.x, p2.z, town):
+						and not world.on_turnaround(p2.x, p2.z, 1.0) and not is_nan(p2.y) and _box_clear(p2.x, p2.z, town) \
+						and not world.in_water(p2.x, p2.z):       # (V-014: none in a stream by the road)
 					_push(plants[kind], p2, rng.randf() * TAU, Vector3.ONE * sc2, Color.WHITE, false)
 		d += step
 	return {"grass": grass, "verge": verge, "plants": plants}

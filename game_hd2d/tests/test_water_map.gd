@@ -91,13 +91,13 @@ func _test_ribbons() -> void:
 	check(m.rect_near(Vector2(50, 0), ax, az, 80.0, 30.0), "a rect over the canal (it runs inside)")
 	check(m.rect_near(Vector2(50, 8), ax, az, 5.0, 3.0, 0.0, 30.0), "ribbons count whatever the height (a house over a cutting)")
 	var hs := 1.25 + 0.6
-	check(not m.rect_near(Vector2(500 + hs + 1.1 + 2, 0), ax, az, 2.0, 2.0), "stream: 1.1 m clear (1.0)")
-	check(m.rect_near(Vector2(500 + hs + 0.9 + 2, 0), ax, az, 2.0, 2.0), "stream: 0.9 m too near (1.0)")
+	check(not m.rect_near(Vector2(500 + hs + 3.0 + 2, 0), ax, az, 2.0, 2.0), "stream: 3.0 m clear (2.9)")
+	check(m.rect_near(Vector2(500 + hs + 2.8 + 2, 0), ax, az, 2.0, 2.0), "stream: 2.8 m too near (2.9)")
 	var r := WaterMap.new()
 	r.build({"rivers": [{"kind": "river", "width": 10.0, "pts": [[0, 0, 5], [0, 100, 5]]}, {"kind": "drain", "width": 2.0, "pts": [[300, 0, 5], [300, 100, 5]]}]})
-	check(not r.rect_near(Vector2(5.6 + 1.6 + 1, 50), ax, az, 1.0, 1.0) and r.rect_near(Vector2(5.6 + 1.4 + 1, 50), ax, az, 1.0, 1.0), "river: 1.5 m")
-	check(r.rect_near(Vector2(301.6 + 1.4 + 1, 50), ax, az, 1.0, 1.0), "an unknown kind counts as a river")
-	check(WaterMap.CLEAR_CANAL == 3.6 and WaterMap.CLEAR_RIVER == 1.5 and WaterMap.CLEAR_STREAM == 1.0 and WaterMap.CLEAR_LAKE == 0.5 \
+	check(not r.rect_near(Vector2(5.6 + 3.3 + 1, 50), ax, az, 1.0, 1.0) and r.rect_near(Vector2(5.6 + 3.1 + 1, 50), ax, az, 1.0, 1.0), "river: 3.2 m")
+	check(r.rect_near(Vector2(301.6 + 3.1 + 1, 50), ax, az, 1.0, 1.0), "an unknown kind counts as a river")
+	check(WaterMap.CLEAR_CANAL == 3.6 and WaterMap.CLEAR_RIVER == 3.2 and WaterMap.CLEAR_STREAM == 2.9 and WaterMap.CLEAR_LAKE == 0.5 \
 		and WaterMap.PAD == 0.6, "clearances (V-014's banks share them)")
 	# quick tests
 	check(m.near_box(Rect2(-50, -50, 100, 100)) and not m.near_box(Rect2(1000, 1000, 100, 100)), "near_box")

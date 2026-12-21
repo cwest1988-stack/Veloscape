@@ -225,6 +225,11 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 				cd = world.banks.merge_ceiling(ij, cd)
 			if cd.size() == n * n:
 				cimg = Image.create_from_data(n, n, false, Image.FORMAT_RF, cd.to_byte_array())
+			# (V-014 natural channels) the carved streams' far-LOD ceiling (the shader's chan_k)
+			var chd := world.banks.chan_ceiling(ij) if world.banks != null and world.banks.has_tile(ij) else PackedFloat32Array()
+			mat.set_shader_parameter("has_chan", chd.size() == n * n)
+			if chd.size() == n * n:
+				mat.set_shader_parameter("chan_tex", ImageTexture.create_from_image(Image.create_from_data(n, n, false, Image.FORMAT_RF, chd.to_byte_array())))
 		elif world.base_c_img != null:
 			cimg = world.base_region(world.base_c_img, ij)
 		# Testing: --no-road-ceiling turns the LOD clamp off (to compare before/after).
@@ -261,6 +266,7 @@ func _build_chunk(ij: Vector2i, want: Dictionary, d: float) -> void:
 	# so no triangle can rise through a road it spans.
 	var tn: int = c.get("n", world.hi_n)
 	mat2.set_shader_parameter("ceil_k", maxi(1, int(round(float(tn - 1) / float(want["sub"])))))
+	mat2.set_shader_parameter("chan_k", maxi(1, int(round(float(tn - 1) / float(want["sub"])))))
 	if c.ceiling != null:
 		mat2.set_shader_parameter("ceiling_tex", ImageTexture.create_from_image(c.ceiling))
 		# Only aligned grids have an integer texel stride. Keep the general

@@ -126,10 +126,10 @@ def test_canal_river_stream_clearance():
     assert not W.quad_clear(box(100, 0, 2, 2)) and not W.quad_clear(box(100, -edge - 1, 3, 3))
     assert not W.quad_clear(box(200, 0, 300, 50))              # round the whole canal
     assert not W.quad_clear(box(-3, 0, 2, 2))                  # just past its end (rounded there: on the safe side)
-    re_ = 5.0 + wc.GAME_PAD
-    assert W.quad_clear(box(1000 + re_ + 1.6 + 1, 0, 1, 1)) and not W.quad_clear(box(1000 + re_ + 1.4 + 1, 0, 1, 1))
-    se = 1.25 + wc.GAME_PAD
-    assert W.quad_clear(box(2000 - se - 1.1 - 1, 0, 1, 1)) and not W.quad_clear(box(2000 - se - 0.9 - 1, 0, 1, 1))
+    re_ = 5.0 + wc.GAME_PAD                                    # the river: its 3.2 m coping and grass strip
+    assert W.quad_clear(box(1000 + re_ + 3.3 + 1, 0, 1, 1)) and not W.quad_clear(box(1000 + re_ + 3.1 + 1, 0, 1, 1))
+    se = 1.25 + wc.GAME_PAD                                    # the stream: 2.9 m
+    assert W.quad_clear(box(2000 - se - 3.0 - 1, 0, 1, 1)) and not W.quad_clear(box(2000 - se - 2.8 - 1, 0, 1, 1))
     assert not W.quad_clear(box(100, edge + 4.5 + 3, 5, 3), extra=1.0)
     # turned footprints
     c, s = math.cos(0.6), math.sin(0.6)

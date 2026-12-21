@@ -17,6 +17,12 @@ uniform float canopy = 0.0;          // 1 = no instanced trees here: draw forest
 uniform sampler2D ceiling_tex : filter_nearest, repeat_disable;
 uniform bool has_ceiling = false;
 uniform int ceil_k = 1;
+// (V-014 natural channels, water_banks.gd chan_ceiling) a carved stream's water level - 0.15 at the texels under its
+// ribbon (huge elsewhere). Where vertices are chan_k >= 2 texels apart each takes the lowest within +-chan_k, so a
+// narrow channel stays open at the far LODs; nearer, the carved heights alone (its banks keep their shape).
+uniform sampler2D chan_tex : filter_nearest, repeat_disable;
+uniform bool has_chan = false;
+uniform int chan_k = 1;
 
 // Shared material layers: 0 grass, 1 meadow, 2 forest floor, 3 soil, 4 rock, 5 heath, 6 gravel, 7 snow, 8 mud
 uniform sampler2DArray albedo_array : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -56,6 +62,17 @@ vec2 tex_uv(vec2 local) {
 void vertex() {
 	v_uv = tex_uv(VERTEX.xz);
 	float h = textureLod(height_tex, v_uv, 0.0).r;
+	if (has_chan && chan_k >= 2) {
+		ivec2 hsz = textureSize(chan_tex, 0);
+		ivec2 h0 = ivec2(round(v_uv * vec2(hsz) - 0.5));
+		float hmin = 1.0e9;
+		for (int dz = -chan_k; dz <= chan_k; dz++) {
+			for (int dx = -chan_k; dx <= chan_k; dx++) {
+				hmin = min(hmin, texelFetch(chan_tex, clamp(h0 + ivec2(dx, dz), ivec2(0), hsz - 1), 0).r);
+			}
+		}
+		h = min(h, hmin);     // (before the canopy's raise: a stream in a wood stays under its trees)
+	}
 	float forest = textureLod(weights_a, v_uv, 0.0).r;
 	v_canopy = canopy * smoothstep(0.3, 0.75, forest);
 	h += v_canopy * 13.0;
